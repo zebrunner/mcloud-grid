@@ -1,6 +1,7 @@
 package com.zebrunner.mcloud.grid.integration.client;
 
 import com.github.tomakehurst.wiremock.http.Fault;
+import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import com.zebrunner.mcloud.grid.GridFixtures;
 import com.zebrunner.mcloud.grid.IgnoredDevices;
 import com.zebrunner.mcloud.grid.Platform;
@@ -112,6 +113,23 @@ public class STFClientTest {
 
         Assert.assertNotNull(STFClient.reserveSTFDevice(UDID, Platform.ANDROID, caps("Android"), SESSION));
         stf.server().verify(postRequestedFor(urlEqualTo("/api/v1/user/devices/" + UDID + "/remoteConnect")));
+    }
+
+    public void remoteConnectGivesStfTheAddressOfTheClientOfTheSession() {
+        stf.devices(device(UDID));
+
+        Assert.assertNotNull(STFClient.reserveSTFDevice(UDID, Platform.ANDROID, caps("Android"), DEFAULT_TOKEN, "203.0.113.7", SESSION));
+        stf.server().verify(postRequestedFor(urlEqualTo("/api/v1/user/devices/" + UDID + "/remoteConnect"))
+                .withRequestBody(equalToJson("{\"addresses\":[\"203.0.113.7\"]}")));
+    }
+
+    public void remoteConnectWithoutTheAddressOfTheClientHasNoBody() {
+        stf.devices(device(UDID));
+
+        Assert.assertNotNull(STFClient.reserveSTFDevice(UDID, Platform.ANDROID, caps("Android"), DEFAULT_TOKEN, null, SESSION));
+        List<LoggedRequest> requests = stf.server().findAll(postRequestedFor(urlEqualTo("/api/v1/user/devices/" + UDID + "/remoteConnect")));
+        Assert.assertEquals(requests.size(), 1);
+        Assert.assertEquals(requests.get(0).getBodyAsString(), "");
     }
 
     public void androidDeviceRequestedWithoutPlatformNameGetsRemoteConnect() {

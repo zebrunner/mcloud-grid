@@ -84,6 +84,26 @@ public class HubAuthTest {
     }
 
     @Test
+    public void takesTheAddressOfTheClientOfStfProxyAsAnIpAddressOnly() {
+        HubAuth auth = HubAuth.fromEnv(SECRET);
+        Map<String, String> headers = headers(SECRET, "john@example.com", "false", "token");
+        Assert.assertNull(auth.authenticate(request(headers, new HashMap<>())).orElseThrow().getAddress());
+        headers.put(HubAuth.ADDRESS_HEADER, " 203.0.113.7 ");
+        Assert.assertEquals(auth.authenticate(request(headers, new HashMap<>())).orElseThrow().getAddress(), "203.0.113.7");
+        headers.put(HubAuth.ADDRESS_HEADER, "2001:DB8:0:0::1");
+        Assert.assertEquals(auth.authenticate(request(headers, new HashMap<>())).orElseThrow().getAddress(), "2001:db8::1");
+        // a name is never resolved, a list of X-Forwarded-For is no address
+        for (String value : new String[] {"tests.example.com", "203.0.113.7, 10.0.0.1", "203.0.113.256", ""}) {
+            headers.put(HubAuth.ADDRESS_HEADER, value);
+            Assert.assertNull(auth.authenticate(request(headers, new HashMap<>())).orElseThrow().getAddress(), value);
+        }
+        // without the secret the header is not trusted: no user at all
+        headers.put(HubAuth.ADDRESS_HEADER, "203.0.113.7");
+        headers.remove(HubAuth.SECRET_HEADER);
+        Assert.assertTrue(auth.authenticate(request(headers, new HashMap<>())).isEmpty());
+    }
+
+    @Test
     public void letsTheNodesAndTheHealthcheckInTheUsersToTheHubAndTheAdminsToTheRest() {
         for (String path : new String[] {"/wd/hub/status", "/status", "/grid/register", "/grid/register/", "/grid/api/proxy", "/grid/api/health"}) {
             Assert.assertEquals(HubAuth.access(path), HubAuth.Access.ANYONE, path);
@@ -104,13 +124,15 @@ public class HubAuthTest {
     public void givesTheSessionToTheUserOfItsRequest() {
         Map<String, Object> attributes = new HashMap<>();
         ServletRequest request = request(Map.of(), attributes);
-        attributes.put(HubAuth.IDENTITY_ATTRIBUTE, new HubAuth.Identity("john@example.com", false, "token"));
+        attributes.put(HubAuth.IDENTITY_ATTRIBUTE, new HubAuth.Identity("john@example.com", false, "token", "203.0.113.7"));
         TestSession session = new TestSession(null, new HashMap<>(), Clock.systemUTC());
 
         HubAuth.bind(request, session);
 
         Assert.assertEquals(session.get(HubAuth.OWNER), "john@example.com");
         Assert.assertEquals(session.get(HubAuth.TOKEN), "token");
+        Assert.assertEquals(session.get(HubAuth.ADDRESS), "203.0.113.7");
+        Assert.assertEquals(MobileRemoteProxy.clientAddress(session), "203.0.113.7");
         Assert.assertEquals(HubAuth.owner(session), "john@example.com");
         Assert.assertTrue(HubAuth.mayUse(new HubAuth.Identity("john@example.com", false, null), session));
         Assert.assertFalse(HubAuth.mayUse(new HubAuth.Identity("mary@example.com", false, null), session));
@@ -119,6 +141,7 @@ public class HubAuthTest {
         TestSession other = new TestSession(null, new HashMap<>(), Clock.systemUTC());
         HubAuth.bind(request(Map.of(), new HashMap<>()), other);
         Assert.assertNull(other.get(HubAuth.OWNER));
+        Assert.assertNull(MobileRemoteProxy.clientAddress(other));
         Assert.assertFalse(HubAuth.mayUse(new HubAuth.Identity("john@example.com", false, null), other));
     }
 

@@ -359,7 +359,7 @@ public class MobileRemoteProxy extends DefaultRemoteProxy {
 
             if (STFClient.isSTFEnabled()) {
                 String stfToken = stfToken(session);
-                STFDevice device = STFClient.reserveSTFDevice(udid, platform, requestedCapability, stfToken, internalKey);
+                STFDevice device = STFClient.reserveSTFDevice(udid, platform, requestedCapability, stfToken, clientAddress(session), internalKey);
                 if (device == null) {
                     return false;
                 }
@@ -396,6 +396,14 @@ public class MobileRemoteProxy extends DefaultRemoteProxy {
         return CapabilityUtils.getZebrunnerCapability(session.getRequestedCapabilities(), "STF_TOKEN")
                 .map(String::valueOf)
                 .orElse(STFClient.DEFAULT_STF_TOKEN);
+    }
+
+    /**
+     * @return the address of the client of the session (HubAuth), null without the authentication of the users
+     */
+    static String clientAddress(TestSession session) {
+        Object address = session.get(HubAuth.ADDRESS);
+        return address == null ? null : String.valueOf(address);
     }
 
     /**

@@ -105,7 +105,7 @@ matching devices: busy, down and ignored ones with the reason (e.g. `low battery
 | `zebrunner:deviceType` | `phone`, `tablet`, `tv`, `tvOS`, ...; `tvOS` devices get `platformName=tvOS` |
 | `zebrunner:STF_TOKEN` | Personal STF token: the device is reserved as that user and is not returned after the session; the hub does not pass it to Appium. With the [authentication of the users](#authentication-of-the-users) the token of the URL of the hub is used, the capability is refused when it is another token |
 | `zebrunner:STF_TIMEOUT` | Reservation timeout in STF for this session, s |
-| `zebrunner:enableAdb` | Android: wait for the remote ADB connection of STF before the session; the hub starts the remote ADB (`remoteURL` of `zebrunner:slotCapabilities`) of every Android device, by the platform of its node, also for a request without `platformName` (e.g. by `appium:udid` only) |
+| `zebrunner:enableAdb` | Android: wait for the remote ADB connection of STF before the session; the hub starts the remote ADB (`remoteURL` of `zebrunner:slotCapabilities`) of every Android device, by the platform of its node, also for a request without `platformName` (e.g. by `appium:udid` only); with `GRID_AUTH_SECRET` remoteConnect gives STF the address of the client of the session (`X-Real-IP` of stf-proxy), as STF takes the remote ADB connections of a device from the addresses of its user only |
 
 The node capabilities of the reserved device are passed to the session as `zebrunner:slotCapabilities`.
 
@@ -134,7 +134,7 @@ The hub does not pass `zebrunner:STF_TOKEN` of a session to the node, so it is i
 
 ### Authentication of the users
 
-With `GRID_AUTH_SECRET` the hub takes the requests of the users of [MCloud](https://github.com/zebrunner/mcloud) only: stf-proxy asks STF about every request of the grid (`GET /api/v1/zebrunner/hub-auth`, see [ZEBRUNNER.md of STF](https://github.com/zebrunner/stf/blob/develop/ZEBRUNNER.md#grid-authentication)) and passes the user STF answered on in `X-MCloud-User` (the email), `X-MCloud-Admin` and `X-MCloud-Token` (the STF access token of the request), with the secret in `X-MCloud-Auth`. The hub trusts these headers with the secret only (compared in constant time). A test gives its STF access token in the URL of the hub: `https://<user>:<token>@<host>/mcloud/wd/hub`, `<user>` is any name without `@` (the clients of Selenium, Appium and WebdriverIO send it as `Authorization: Basic`).
+With `GRID_AUTH_SECRET` the hub takes the requests of the users of [MCloud](https://github.com/zebrunner/mcloud) only: stf-proxy asks STF about every request of the grid (`GET /api/v1/zebrunner/hub-auth`, see [ZEBRUNNER.md of STF](https://github.com/zebrunner/stf/blob/develop/ZEBRUNNER.md#grid-authentication)) and passes the user STF answered on in `X-MCloud-User` (the email), `X-MCloud-Admin` and `X-MCloud-Token` (the STF access token of the request), with the secret in `X-MCloud-Auth`. The hub trusts these headers with the secret only (compared in constant time), and with them `X-Real-IP` (the address of the client stf-proxy saw, an IP address only): remoteConnect of an Android session gives it STF (`{"addresses": [...]}`), so the `adb connect` of `zebrunner:enableAdb` from the host of the test is taken. A test gives its STF access token in the URL of the hub: `https://<user>:<token>@<host>/mcloud/wd/hub`, `<user>` is any name without `@` (the clients of Selenium, Appium and WebdriverIO send it as `Authorization: Basic`).
 
 | Routes | Who |
 | --- | --- |
