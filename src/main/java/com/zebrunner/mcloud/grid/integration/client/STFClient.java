@@ -32,6 +32,7 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -100,13 +101,25 @@ public final class STFClient {
      */
     public static STFDevice reserveSTFDevice(String deviceUDID, Platform platform, Map<String, Object> requestedCapabilities, String stfToken,
             String sessionUUID) {
+        return reserveSTFDevice(deviceUDID, platform, requestedCapabilities, stfToken, null, sessionUUID);
+    }
+
+    /**
+     * Reserves the device in STF with the token of the user of the session, see {@link #reserveSTFDevice(String, Platform, Map, String)};
+     * remoteConnect of an Android device gives STF the address of the client of the session (the host of the test), so its
+     * {@code adb connect} is taken (STF takes the remote ADB connections of the device from the addresses of its user only).
+     *
+     * @param clientAddress the IP address of the client of the session, null without it
+     */
+    public static STFDevice reserveSTFDevice(String deviceUDID, Platform platform, Map<String, Object> requestedCapabilities, String stfToken,
+            String clientAddress, String sessionUUID) {
         synchronized (deviceLock(deviceUDID)) {
-            return reserve(deviceUDID, platform, requestedCapabilities, stfToken, sessionUUID);
+            return reserve(deviceUDID, platform, requestedCapabilities, stfToken, clientAddress, sessionUUID);
         }
     }
 
     private static STFDevice reserve(String deviceUDID, Platform platform, Map<String, Object> requestedCapabilities, String stfToken,
-            String sessionUUID) {
+            String clientAddress, String sessionUUID) {
         LOGGER.fine(() -> String.format("[%s][%s] Reserving the device in STF.", deviceUDID, sessionUUID));
 
         int stfTimeout = stfTimeoutSeconds(requestedCapabilities, DEFAULT_STF_TIMEOUT);
@@ -214,7 +227,7 @@ public final class STFClient {
                             STF_URL, deviceUDID)
                     .withAuthorization(buildAuthToken(stfToken))
                     .withSocketTimeout(DEVICE_OPERATION_TIMEOUT)
-                    .post(RemoteConnectUserDevice.class, null);
+                    .post(RemoteConnectUserDevice.class, clientAddress == null ? null : Map.of("addresses", List.of(clientAddress)));
 
             if (remoteConnect.getStatus() != 200) {
                 LOGGER.warning(

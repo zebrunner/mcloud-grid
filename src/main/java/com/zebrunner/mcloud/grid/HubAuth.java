@@ -1,5 +1,6 @@
 package com.zebrunner.mcloud.grid;
 
+import com.google.common.net.InetAddresses;
 import org.apache.commons.lang3.StringUtils;
 import org.openqa.grid.internal.TestSession;
 
@@ -31,6 +32,8 @@ public final class HubAuth {
     public static final String USER_HEADER = "X-MCloud-User";
     public static final String ADMIN_HEADER = "X-MCloud-Admin";
     public static final String TOKEN_HEADER = "X-MCloud-Token";
+    /** The address of the client stf-proxy saw (its $remote_addr), trusted with the secret only. */
+    public static final String ADDRESS_HEADER = "X-Real-IP";
     /** The headers of the client and of stf-proxy the nodes never get. */
     static final Set<String> HIDDEN_HEADERS = Set.of("authorization", "cookie", SECRET_HEADER.toLowerCase(Locale.ROOT),
             USER_HEADER.toLowerCase(Locale.ROOT), ADMIN_HEADER.toLowerCase(Locale.ROOT), TOKEN_HEADER.toLowerCase(Locale.ROOT));
@@ -41,6 +44,11 @@ public final class HubAuth {
     public static final String OWNER = "MCLOUD_OWNER";
     /** The STF access token of the user of a session, an object of the session. */
     public static final String TOKEN = "MCLOUD_TOKEN";
+    /**
+     * The address of the client of a session (the host of the test), an object of the session: STF takes the remote ADB
+     * connections of the device from it (remoteConnect).
+     */
+    public static final String ADDRESS = "MCLOUD_CLIENT_ADDRESS";
 
     // a secret shorter than that is guessed
     static final int MIN_SECRET_LENGTH = 32;
@@ -112,7 +120,18 @@ public final class HubAuth {
             return Optional.empty();
         }
         return Optional.of(new Identity(user, "true".equalsIgnoreCase(request.getHeader(ADMIN_HEADER)),
-                StringUtils.trimToNull(request.getHeader(TOKEN_HEADER))));
+                StringUtils.trimToNull(request.getHeader(TOKEN_HEADER)), clientAddress(request.getHeader(ADDRESS_HEADER))));
+    }
+
+    /**
+     * @return the IP address of {@link #ADDRESS_HEADER}, null for anything else (a name is never resolved)
+     */
+    static String clientAddress(String header) {
+        String value = StringUtils.trimToNull(header);
+        if (value == null || !InetAddresses.isInetAddress(value)) {
+            return null;
+        }
+        return InetAddresses.toAddrString(InetAddresses.forString(value));
     }
 
     /**
@@ -154,13 +173,16 @@ public final class HubAuth {
     }
 
     /**
-     * Gives the session to the user of its request: {@link #OWNER} and {@link #TOKEN}.
+     * Gives the session to the user of its request: {@link #OWNER}, {@link #TOKEN} and {@link #ADDRESS}.
      */
     static void bind(ServletRequest request, TestSession session) {
         identity(request).ifPresent(identity -> {
             session.put(OWNER, identity.getUser());
             if (identity.getToken() != null) {
                 session.put(TOKEN, identity.getToken());
+            }
+            if (identity.getAddress() != null) {
+                session.put(ADDRESS, identity.getAddress());
             }
         });
     }
@@ -209,11 +231,17 @@ public final class HubAuth {
         private final String user;
         private final boolean admin;
         private final String token;
+        private final String address;
 
         public Identity(String user, boolean admin, String token) {
+            this(user, admin, token, null);
+        }
+
+        public Identity(String user, boolean admin, String token, String address) {
             this.user = user;
             this.admin = admin;
             this.token = token;
+            this.address = address;
         }
 
         /**
@@ -232,6 +260,13 @@ public final class HubAuth {
          */
         public String getToken() {
             return token;
+        }
+
+        /**
+         * @return the IP address of the client stf-proxy saw, null without it
+         */
+        public String getAddress() {
+            return address;
         }
 
         @Override
