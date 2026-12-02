@@ -23,6 +23,12 @@ jobs:
       java-version: "11"
       timeout-minutes: 15
 
+  # no value of a real farm in the files, the commits and the pull request (CONVENTIONS.md#private-values)
+  private-values:
+    uses: zebrunner/mcloud-conventions/.github/workflows/private-values.yml@v1
+    secrets:
+      patterns: ${{ secrets.MCLOUD_PRIVATE_PATTERNS }}
+
   tests:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -121,7 +127,7 @@ jobs:
 
   # the image of a merge into develop to public.ecr.aws after all the checks (CONVENTIONS.md#versions)
   publish:
-    needs: [lint, tests, docker]
+    needs: [lint, private-values, tests, docker]
     if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
     permissions:
       contents: read
