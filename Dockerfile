@@ -30,7 +30,7 @@ RUN export DEBIAN_FRONTEND=noninteractive && \
     apt-get update && \
     apt-get upgrade -y && \
     apt-get install -y --no-install-recommends \
-        curl=8.18.0-1ubuntu2.8 ca-certificates=20260816ubuntu0.26.04.2 procps=2:4.0.4-9ubuntu1 && \
+        curl=8.18.0-1ubuntu2.8 ca-certificates=20261130ubuntu0.26.04.1 procps=2:4.0.4-9ubuntu1 && \
     rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder /opt/jre /opt/java/openjdk
@@ -60,6 +60,10 @@ ENV \
     CHECK_NODE_REACHABILITY=true \
     NODE_REACHABILITY_TIMEOUT=2 \
     NODE_ALLOWED_NETWORKS="" \
+    # the nodes of an earlier zebrunner/appium and the registrations without TLS and the tunnel (deprecated), true or false
+    NODE_LEGACY_REGISTRATION=true \
+    # the secret of the hub tokens of the nodes, at least 32 characters; empty = random at every start
+    NODE_HUB_TOKEN_SECRET="" \
     # Upper limit of appium:newCommandTimeout, s; empty = no limit
     MAX_NEW_COMMAND_TIMEOUT="" \
     # Playwright sessions (README.md#playwright), an option of the farm
