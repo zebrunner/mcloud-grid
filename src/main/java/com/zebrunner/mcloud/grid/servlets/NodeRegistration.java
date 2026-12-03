@@ -36,10 +36,10 @@ import java.util.logging.Logger;
  * the hub: the hub keeps answering the users, the status and the healthcheck. {@link #install} maps it in place of
  * RegistrationServlet of Selenium.
  * <p>
- * The answer of a node that takes a hub token has it in {@link NodeHubToken#HEADER}. stf-proxy of MCloud tells how the
- * node reached it in {@link #TRANSPORT_HEADER}: {@code tls}, {@code wireguard} (the tunnel of the nodes) or
- * {@code plain}; a plain registration sent the node token unencrypted: it is refused with NODE_LEGACY_REGISTRATION=false
- * of the hub, logged as a warning otherwise (deprecated).
+ * Every answer of a node that takes a hub token has it in {@link NodeHubToken#HEADER}, also a 503 of a registration the hub
+ * goes on with. stf-proxy of MCloud tells how the node reached it in {@link #TRANSPORT_HEADER}: {@code tls},
+ * {@code wireguard} (the tunnel of the nodes) or {@code plain}; a plain registration sent the node token unencrypted: it is
+ * refused with NODE_LEGACY_REGISTRATION=false of the hub, logged as a warning otherwise (deprecated).
  */
 public class NodeRegistration extends RegistrationServlet {
     private static final long serialVersionUID = 1L;
@@ -107,6 +107,9 @@ public class NodeRegistration extends RegistrationServlet {
             }
             warnAboutPlainRegistration(request.getHeader("X-Real-IP"), Instant.now());
         }
+        // the hub token goes with every answer of the registration, also with a 503 of a registration the hub goes on with:
+        // the node does not register again once it is registered
+        NodeHubToken.forRegistration(body).ifPresent(token -> response.setHeader(NodeHubToken.HEADER, token));
         HttpServletRequest detached = new Body(request, body);
         try {
             // the response is answered here: the registration may go on after the request is answered
@@ -117,7 +120,6 @@ public class NodeRegistration extends RegistrationServlet {
             response.sendError(HttpServletResponse.SC_SERVICE_UNAVAILABLE, e.getMessage());
             return;
         }
-        NodeHubToken.forRegistration(body).ifPresent(token -> response.setHeader(NodeHubToken.HEADER, token));
         super.reply(response, "ok");
     }
 
