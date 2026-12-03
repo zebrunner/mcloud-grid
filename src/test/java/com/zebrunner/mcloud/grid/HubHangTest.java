@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.zebrunner.mcloud.grid.integration.client.NodeTokenVerifier;
 import com.zebrunner.mcloud.grid.integration.client.StfNodes;
+import com.zebrunner.mcloud.grid.util.NodeHubToken;
 import com.zebrunner.mcloud.grid.util.NodeToken;
 import org.eclipse.jetty.server.ServerConnector;
 import org.openqa.grid.internal.utils.configuration.GridHubConfiguration;
@@ -43,6 +44,7 @@ import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options
  */
 @Test(singleThreaded = true)
 public class HubHangTest {
+    private static final String HUB_TOKEN = NodeHubToken.of(NodeToken.parse(GridFixtures.NODE_TOKEN).orElseThrow());
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final Duration DEADLINE = Duration.ofSeconds(1);
     private static final Duration STUCK = Duration.ofSeconds(3);
@@ -126,7 +128,7 @@ public class HubHangTest {
                 + " \"appium:deviceName\": \"Pixel\", \"appium:platformVersion\": \"13\"}],"
                 + " \"configuration\": {\"proxy\": \"" + MobileRemoteProxy.class.getName() + "\", \"url\": \"" + node.baseUrl() + "/wd/hub\","
                 + " \"host\": \"" + uri.getHost() + "\", \"port\": " + uri.getPort() + ", \"maxSession\": 1,"
-                + " \"register\": true, \"custom\": {\"registrationToken\": \"" + GridFixtures.NODE_TOKEN + "\"}}}";
+                + " \"register\": true, \"custom\": {\"registrationToken\": \"" + GridFixtures.NODE_TOKEN + "\", \"nodeAuth\": \"hub-token-v1\"}}}";
     }
 
     private JsonNode status(String path) throws Exception {
@@ -183,6 +185,8 @@ public class HubHangTest {
             HttpResponse<String> answer = registration.get(15, TimeUnit.SECONDS);
             Assert.assertEquals(answer.statusCode(), 503, answer.body());
             Assert.assertEquals(answer.headers().firstValue("Retry-After").orElse(null), "5");
+            // the node keeps the registration the hub goes on with: it gets its hub token with the 503 too
+            Assert.assertEquals(answer.headers().firstValue(NodeHubToken.HEADER).orElse(null), HUB_TOKEN);
             Assert.assertTrue(answer.body().contains("registers again later"), answer.body());
         }
         Assert.assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) < 15_000);
@@ -193,6 +197,7 @@ public class HubHangTest {
         start = System.nanoTime();
         HttpResponse<String> again = send("POST", "/grid/register", registration("node-0"));
         Assert.assertEquals(again.statusCode(), 503, again.body());
+        Assert.assertEquals(again.headers().firstValue(NodeHubToken.HEADER).orElse(null), HUB_TOKEN);
         Assert.assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) < DEADLINE.toMillis(), "answered at once");
 
         // the healthcheck tells the hang
@@ -217,6 +222,7 @@ public class HubHangTest {
         String later = "node-" + (REGISTRATIONS - 1);
         HttpResponse<String> registered = send("POST", "/grid/register", registration(later));
         Assert.assertEquals(registered.statusCode(), 200, registered.body());
+        Assert.assertEquals(registered.headers().firstValue(NodeHubToken.HEADER).orElse(null), HUB_TOKEN);
         deadline = Instant.now().plusSeconds(20);
         // the hub names a node by its URL (zebrunner/appium registers one device per URL)
         while (!registered(node.baseUrl()) && Instant.now().isBefore(deadline)) {
