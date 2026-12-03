@@ -142,6 +142,14 @@ logs="$(cat "$WORK/invalid-secret.log")"
 check_contains "a short GRID_AUTH_SECRET is logged by its length" "GRID_AUTH_SECRET has 12 characters or whitespace" "$logs"
 check_not_contains "the secret is not logged" "short-secret" "$logs"
 docker rm -f "$INVALID_CONTAINER" > /dev/null 2>&1
+docker run --name "$INVALID_CONTAINER" --env NODE_HUB_TOKEN_SECRET=short-hub-secret --env NODE_LEGACY_REGISTRATION=no "$IMAGE" \
+  > "$WORK/invalid-node.log" 2>&1
+check "a short NODE_HUB_TOKEN_SECRET exits with 0" "0" "$?"
+logs="$(cat "$WORK/invalid-node.log")"
+check_contains "a short NODE_HUB_TOKEN_SECRET is logged by its length" "NODE_HUB_TOKEN_SECRET has 16 characters or whitespace" "$logs"
+check_not_contains "the secret of the hub tokens is not logged" "short-hub-secret" "$logs"
+check_contains "an invalid NODE_LEGACY_REGISTRATION is logged" "NODE_LEGACY_REGISTRATION 'no' is not true or false." "$logs"
+docker rm -f "$INVALID_CONTAINER" > /dev/null 2>&1
 
 section "authentication of the users"
 docker run --detach --name "$AUTH_CONTAINER" --env GRID_AUTH_SECRET="$AUTH_SECRET" --env JAVA_HEAP_OPTS="-Xms64m -Xmx512m" "$IMAGE" > /dev/null

@@ -1,6 +1,9 @@
 package com.zebrunner.mcloud.grid.servlets;
 
+import com.zebrunner.mcloud.grid.NodeAuthentication;
 import com.zebrunner.mcloud.grid.NodeRegistrations;
+import com.zebrunner.mcloud.grid.util.NodeHubToken;
+import org.apache.commons.lang3.StringUtils;
 import org.eclipse.jetty.servlet.ServletContextHandler;
 import org.openqa.grid.internal.GridRegistry;
 import org.openqa.grid.web.servlet.RegistrationServlet;
@@ -18,7 +21,11 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Base64;
+import java.util.Locale;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Logger;
 
 /**
@@ -28,6 +35,11 @@ import java.util.logging.Logger;
  * (e.g. a request to STF or to the node) is answered 503 and holds one thread of the registrations, not the threads of
  * the hub: the hub keeps answering the users, the status and the healthcheck. {@link #install} maps it in place of
  * RegistrationServlet of Selenium.
+ * <p>
+ * The answer of a node that takes a hub token has it in {@link NodeHubToken#HEADER}. stf-proxy of MCloud tells how the
+ * node reached it in {@link #TRANSPORT_HEADER}: {@code tls}, {@code wireguard} (the tunnel of the nodes) or
+ * {@code plain}; a plain registration sent the node token unencrypted: it is refused with NODE_LEGACY_REGISTRATION=false
+ * of the hub, logged as a warning otherwise (deprecated).
  */
 public class NodeRegistration extends RegistrationServlet {
     private static final long serialVersionUID = 1L;
@@ -37,12 +49,26 @@ public class NodeRegistration extends RegistrationServlet {
     // a registration request of zebrunner/appium has 1-2 KB
     static final int MAX_REQUEST_BYTES = 1024 * 1024;
     private static final int RETRY_AFTER_SECONDS = 5;
+    /** How the node reached stf-proxy of MCloud, set by stf-proxy: {@link #PLAIN}, tls or wireguard. */
+    public static final String TRANSPORT_HEADER = "X-MCloud-Node-Transport";
+    static final String PLAIN = "plain";
+    private static final Duration PLAIN_WARNING_PERIOD = Duration.ofMinutes(10);
 
     private final transient NodeRegistrations registrations;
+    private final boolean legacyRegistration;
+    private final AtomicReference<Instant> plainWarning = new AtomicReference<>();
 
     public NodeRegistration(GridRegistry registry, NodeRegistrations registrations) {
+        this(registry, registrations, NodeAuthentication.legacyRegistrationFromEnv());
+    }
+
+    /**
+     * @param legacyRegistration false refuses the registrations stf-proxy got without TLS and without the WireGuard tunnel
+     */
+    public NodeRegistration(GridRegistry registry, NodeRegistrations registrations, boolean legacyRegistration) {
         super(registry);
         this.registrations = registrations;
+        this.legacyRegistration = legacyRegistration;
     }
 
     /**
@@ -71,6 +97,16 @@ public class NodeRegistration extends RegistrationServlet {
             response.sendError(HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, "The registration request is too large.");
             return;
         }
+        if (PLAIN.equals(StringUtils.trimToEmpty(request.getHeader(TRANSPORT_HEADER)).toLowerCase(Locale.ROOT))) {
+            if (!legacyRegistration) {
+                LOGGER.fine(() -> "[NODE REGISTRATION] A registration without TLS and without the WireGuard tunnel is refused.");
+                response.sendError(HttpServletResponse.SC_FORBIDDEN, "The hub takes the registrations of the nodes over TLS or the "
+                        + "WireGuard tunnel of MCloud only (NODE_LEGACY_REGISTRATION=false of the hub): the node registers with the https "
+                        + "address of MCloud (SELENIUM_PROTOCOL=https of zebrunner/appium, set by mcloud-agent) or through the tunnel.");
+                return;
+            }
+            warnAboutPlainRegistration(request.getHeader("X-Real-IP"), Instant.now());
+        }
         HttpServletRequest detached = new Body(request, body);
         try {
             // the response is answered here: the registration may go on after the request is answered
@@ -81,7 +117,26 @@ public class NodeRegistration extends RegistrationServlet {
             response.sendError(HttpServletResponse.SC_SERVICE_UNAVAILABLE, e.getMessage());
             return;
         }
+        NodeHubToken.forRegistration(body).ifPresent(token -> response.setHeader(NodeHubToken.HEADER, token));
         super.reply(response, "ok");
+    }
+
+    /**
+     * Logs once in {@link #PLAIN_WARNING_PERIOD} that nodes register without TLS and without the WireGuard tunnel.
+     *
+     * @return true if the warning was logged
+     */
+    boolean warnAboutPlainRegistration(String address, Instant now) {
+        Instant last = plainWarning.get();
+        if (last != null && Duration.between(last, now).compareTo(PLAIN_WARNING_PERIOD) < 0 || !plainWarning.compareAndSet(last, now)) {
+            return false;
+        }
+        String from = StringUtils.isBlank(address) ? "" : " (e.g. " + StringUtils.left(address.trim(), 64) + ")";
+        LOGGER.warning(() -> String.format("[NODE REGISTRATION] Nodes register without TLS and without the WireGuard tunnel of MCloud%s: "
+                + "their node tokens cross the network unencrypted. Update zebrunner/appium and mcloud-agent of the nodes, they register "
+                + "over TLS; NODE_LEGACY_REGISTRATION=false of the hub refuses such registrations (deprecated, README.md#node-registration).",
+                from));
+        return true;
     }
 
     /**

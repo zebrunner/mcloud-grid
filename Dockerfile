@@ -60,6 +60,10 @@ ENV \
     CHECK_NODE_REACHABILITY=true \
     NODE_REACHABILITY_TIMEOUT=2 \
     NODE_ALLOWED_NETWORKS="" \
+    # the nodes of an earlier zebrunner/appium and the registrations without TLS and the tunnel (deprecated), true or false
+    NODE_LEGACY_REGISTRATION=true \
+    # the secret of the hub tokens of the nodes, at least 32 characters; empty = random at every start
+    NODE_HUB_TOKEN_SECRET="" \
     # Upper limit of appium:newCommandTimeout, s; empty = no limit
     MAX_NEW_COMMAND_TIMEOUT="" \
     # Playwright sessions (README.md#playwright), an option of the farm

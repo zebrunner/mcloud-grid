@@ -60,16 +60,18 @@ checkClassName() {
   fi
 }
 
-# checkSecret <name> <value>: an empty value or at least 32 characters without whitespace, the secret of stf-proxy is
-# not logged
+# checkSecret <name> <value> <empty>: an empty value (what it means: <empty>) or at least 32 characters without
+# whitespace, the secret is not logged
 checkSecret() {
   if [[ -n "$2" && (${#2} -lt 32 || "$2" =~ [[:space:]]) ]]; then
-    log "SEVERE" "$1 has ${#2} characters or whitespace: it is empty (no authentication of the users) or at least 32 characters without whitespace."
+    log "SEVERE" "$1 has ${#2} characters or whitespace: it is empty ($3) or at least 32 characters without whitespace."
     invalidConfig=true
   fi
 }
 
-checkSecret GRID_AUTH_SECRET "$GRID_AUTH_SECRET"
+checkSecret GRID_AUTH_SECRET "$GRID_AUTH_SECRET" "no authentication of the users"
+checkSecret NODE_HUB_TOKEN_SECRET "$NODE_HUB_TOKEN_SECRET" "a random secret at every start"
+checkBoolean NODE_LEGACY_REGISTRATION "$NODE_LEGACY_REGISTRATION"
 checkNumber GRID_NEW_SESSION_WAIT_TIMEOUT "$GRID_NEW_SESSION_WAIT_TIMEOUT" -1
 checkNumber GRID_TIMEOUT "$GRID_TIMEOUT" 0
 checkNumber GRID_BROWSER_TIMEOUT "$GRID_BROWSER_TIMEOUT" 0

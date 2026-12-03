@@ -11,28 +11,52 @@ import java.util.function.BiConsumer;
 
 /**
  * The node token a node registers with in 'custom' of its configuration ({@link #CUSTOM_KEY}, NODE_REGISTRATION_TOKEN of
- * zebrunner/appium), see {@link NodeToken}, and the hub sends back to that node with every request in {@link #HEADER}
- * (zebrunner/appium answers nothing else but the container itself).
+ * zebrunner/appium), see {@link NodeToken}, and the credential the hub sends to that node with every request
+ * (zebrunner/appium answers nothing else but the container itself): its hub token in {@link NodeHubToken#HEADER}
+ * ({@link #hubToken}), or the node token itself in {@link #HEADER} for a node of an earlier zebrunner/appium
+ * ({@link #of}, deprecated: NODE_LEGACY_REGISTRATION of the hub).
  */
 public final class NodeRegistrationToken {
     public static final String CUSTOM_KEY = "registrationToken";
     public static final String HEADER = "X-MCloud-Node-Token";
 
+    private final String header;
     private final String token;
 
-    private NodeRegistrationToken(String token) {
+    private NodeRegistrationToken(String header, String token) {
+        this.header = header;
         this.token = token;
     }
 
     /**
+     * @return the credential of a node of an earlier zebrunner/appium: its node token in {@link #HEADER}
      * @throws IllegalArgumentException when the token is empty
      */
     public static NodeRegistrationToken of(String token) {
+        return new NodeRegistrationToken(HEADER, nonEmpty(token));
+    }
+
+    /**
+     * @return the credential of a node that takes a hub token: the hub token in {@link NodeHubToken#HEADER}
+     * @throws IllegalArgumentException when the token is empty
+     */
+    public static NodeRegistrationToken hubToken(String token) {
+        return new NodeRegistrationToken(NodeHubToken.HEADER, nonEmpty(token));
+    }
+
+    private static String nonEmpty(String token) {
         String value = StringUtils.trimToEmpty(token);
         if (value.isEmpty()) {
             throw new IllegalArgumentException("The token is empty");
         }
-        return new NodeRegistrationToken(value);
+        return value;
+    }
+
+    /**
+     * @return the header the token goes to the node in
+     */
+    public String getHeader() {
+        return header;
     }
 
     /**
@@ -58,7 +82,7 @@ public final class NodeRegistrationToken {
      */
     public HttpClient authenticate(HttpClient client) {
         return request -> {
-            request.setHeader(HEADER, token);
+            request.setHeader(header, token);
             return client.execute(request);
         };
     }
@@ -67,7 +91,7 @@ public final class NodeRegistrationToken {
      * @return the client of the requests of the hub itself to the node (the Appium status checks) with the token
      */
     public HttpClientApache authenticate(HttpClientApache client) {
-        return client.withHeader(HEADER, token);
+        return client.withHeader(header, token);
     }
 
     /**
@@ -76,7 +100,7 @@ public final class NodeRegistrationToken {
      * @param setHeader sets a header of the request: name, value
      */
     public void authenticate(BiConsumer<String, String> setHeader) {
-        setHeader.accept(HEADER, token);
+        setHeader.accept(header, token);
     }
 
     @Override

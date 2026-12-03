@@ -2,6 +2,7 @@ package com.zebrunner.mcloud.grid;
 
 import com.zebrunner.mcloud.grid.integration.client.StfNodes;
 import com.zebrunner.mcloud.grid.integration.client.StfStub;
+import com.zebrunner.mcloud.grid.util.NodeHubToken;
 import com.zebrunner.mcloud.grid.util.NodeRegistrationToken;
 import com.zebrunner.mcloud.grid.util.NodeToken;
 import org.openqa.grid.common.RegistrationRequest;
@@ -93,13 +94,70 @@ public class NodeAuthenticationTest {
     }
 
     private static List<String> sentHeaders(NodeRegistrationToken credential) throws Exception {
+        return sentHeaders(credential, NodeRegistrationToken.HEADER);
+    }
+
+    private static List<String> sentHeaders(NodeRegistrationToken credential, String header) throws Exception {
         List<String> sent = new ArrayList<>();
         HttpClient client = request -> {
-            sent.add(request.getHeader(NodeRegistrationToken.HEADER));
+            sent.add(request.getHeader(header));
             return new HttpResponse();
         };
         credential.authenticate(client).execute(new HttpRequest(HttpMethod.GET, "/wd/hub/status"));
         return sent;
+    }
+
+    private static RegistrationRequest hubTokenRequest(String nodeUrl, String token) {
+        RegistrationRequest request = request(nodeUrl, token);
+        request.getConfiguration().custom.put(NodeHubToken.CUSTOM_KEY, NodeHubToken.VERSION);
+        return request;
+    }
+
+    public void aNodeThatTakesAHubTokenGetsItInsteadOfTheNodeToken() throws Exception {
+        NodeAuthentication.Accepted accepted = authentication().accept(hubTokenRequest(NODE_URL, TOKEN));
+
+        Assert.assertTrue(accepted.hasHubToken());
+        String hubToken = NodeHubToken.of(NodeToken.parse(TOKEN).orElseThrow());
+        Assert.assertEquals(accepted.getCredential().getHeader(), NodeHubToken.HEADER);
+        Assert.assertEquals(sentHeaders(accepted.getCredential(), NodeHubToken.HEADER), List.of(hubToken));
+        Assert.assertEquals(sentHeaders(accepted.getCredential(), NodeRegistrationToken.HEADER), java.util.Collections.singletonList(null),
+                "the node token never goes to the node");
+        Assert.assertFalse(hubToken.contains("AbCdEf"), hubToken);
+    }
+
+    public void aNodeOfAnEarlierAppiumIsRefusedWithoutLegacyRegistration() {
+        NodeAuthentication strict = new NodeAuthentication(stfNodes, new VerificationLimit(now::get), false);
+
+        String message = rejection(strict, request(NODE_URL, TOKEN));
+
+        Assert.assertEquals(message, "Node " + NODE_URL + " (node-1) is of an earlier zebrunner/appium that takes the node token back from "
+                + "the hub, so it is not registered (NODE_LEGACY_REGISTRATION=false of the hub): update the appium image of the node "
+                + "(APPIUM_VERSION of mcloud-agent).");
+        stf.server().verify(0, postRequestedFor(urlMatching(".*")));
+        Assert.assertTrue(strict.accept(hubTokenRequest(NODE_URL, TOKEN)).hasHubToken());
+        Assert.assertFalse(strict.isLegacyRegistration());
+    }
+
+    public void aNodeOfAnEarlierAppiumIsWarnedAboutOnceInAWhile() throws Exception {
+        NodeAuthentication authentication = authentication();
+        NodeAuthentication.Accepted accepted = authentication.accept(request(NODE_URL, TOKEN));
+        Assert.assertFalse(accepted.hasHubToken());
+        Assert.assertEquals(sentHeaders(accepted.getCredential()), List.of(TOKEN), "NODE_LEGACY_REGISTRATION is true by default");
+
+        NodeToken token = NodeToken.parse(TOKEN).orElseThrow();
+        Instant at = Instant.parse("2026-11-09T12:00:00Z");
+        Assert.assertFalse(authentication.warnAboutLegacyNode(NODE_URL, token, HOST, Instant.now()), "logged by the registration");
+        Assert.assertTrue(authentication.warnAboutLegacyNode(NODE_URL, token, "10.0.0.6", at));
+        Assert.assertFalse(authentication.warnAboutLegacyNode(NODE_URL, token, "10.0.0.6", at.plusSeconds(599)));
+        Assert.assertTrue(authentication.warnAboutLegacyNode(NODE_URL, token, "10.0.0.6", at.plusSeconds(600)));
+    }
+
+    public void legacyRegistrationIsOnUnlessFalse() {
+        Assert.assertTrue(NodeAuthentication.legacyRegistration(null));
+        Assert.assertTrue(NodeAuthentication.legacyRegistration(""));
+        Assert.assertTrue(NodeAuthentication.legacyRegistration("true"));
+        Assert.assertFalse(NodeAuthentication.legacyRegistration("false"));
+        Assert.assertFalse(NodeAuthentication.legacyRegistration(" FALSE "));
     }
 
     public void nodeTokenVerifiedByStfIsAccepted() throws Exception {

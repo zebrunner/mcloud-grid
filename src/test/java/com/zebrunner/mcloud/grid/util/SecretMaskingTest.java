@@ -94,5 +94,14 @@ public class SecretMaskingTest {
         Assert.assertEquals(SecretMasking.maskLogMessage("X-MCloud-Token: user-token\nX-MCloud-Auth: s3cret\nX-MCloud-User: john@example.com"),
                 "X-MCloud-Token: *****\nX-MCloud-Auth: *****\nX-MCloud-User: john@example.com");
         Assert.assertEquals(SecretMasking.maskLogMessage("the Authorization header is required"), "the Authorization header is required");
+        Assert.assertEquals(SecretMasking.maskLogMessage("http-outgoing-1 >> X-MCloud-Hub-Token: s3cret"),
+                "http-outgoing-1 >> X-MCloud-Hub-Token: *****");
+    }
+
+    @Test
+    public void hubTokensAreMaskedAnywhere() {
+        Assert.assertEquals(SecretMasking.maskLogMessage("the hub token mch1.3QfYISXeg1ZFCvkMzxDZJJFQru2Ai7woY1i4bs2Jz8Q of the node"),
+                "the hub token mch1.***** of the node");
+        Assert.assertEquals(SecretMasking.maskLogMessage("no mch1 token"), "no mch1 token");
     }
 }

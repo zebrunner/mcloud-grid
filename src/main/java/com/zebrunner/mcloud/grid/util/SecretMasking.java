@@ -29,9 +29,11 @@ public final class SecretMasking {
     // the value of a secret header in the debug logs of the HTTP clients (org.apache.http.headers, org.apache.http.wire) and
     // of Jetty: the STF token of the hub or of a user, the node token of a node, the secret of stf-proxy (HubAuth)
     private static final Pattern SECRET_HEADER = Pattern.compile(
-            "(?i)((?:authorization|" + NodeRegistrationToken.HEADER + "|x-mcloud-token|x-mcloud-auth):\\s*(?:(?:bearer|basic)\\s+)?)[^\\s\"\\[\\],]+");
+            "(?i)((?:authorization|" + NodeRegistrationToken.HEADER + "|" + NodeHubToken.HEADER + "|x-mcloud-token|x-mcloud-auth):\\s*(?:(?:bearer|basic)\\s+)?)[^\\s\"\\[\\],]+");
     // a node token anywhere in a log message keeps its label only
     private static final Pattern NODE_TOKEN = Pattern.compile("(\\bmcn1\\.[a-z0-9-]{1,40}\\.)[A-Za-z0-9_-]+");
+    // a hub token anywhere in a log message keeps its prefix only
+    private static final Pattern HUB_TOKEN = Pattern.compile("(\\b" + Pattern.quote(NodeHubToken.PREFIX) + ")[A-Za-z0-9_-]+");
 
     private SecretMasking() {
         //hide
@@ -81,7 +83,7 @@ public final class SecretMasking {
 
     /**
      * @return the log message with the registration tokens, the node tokens, the STF tokens and the values of the
-     * Authorization, X-MCloud-Node-Token, X-MCloud-Token and X-MCloud-Auth headers masked
+     * Authorization, X-MCloud-Node-Token, X-MCloud-Hub-Token, X-MCloud-Token and X-MCloud-Auth headers masked
      */
     public static String maskLogMessage(String message) {
         if (message == null) {
@@ -93,11 +95,14 @@ public final class SecretMasking {
         }
         String lower = masked.toLowerCase(Locale.ROOT);
         if (lower.contains("authorization") || lower.contains(NodeRegistrationToken.HEADER.toLowerCase(Locale.ROOT))
-                || lower.contains("x-mcloud-token") || lower.contains("x-mcloud-auth")) {
+                || lower.contains(NodeHubToken.HEADER.toLowerCase(Locale.ROOT)) || lower.contains("x-mcloud-token") || lower.contains("x-mcloud-auth")) {
             masked = SECRET_HEADER.matcher(masked).replaceAll("$1" + MASK);
         }
         if (masked.contains(NodeToken.PREFIX)) {
             masked = NODE_TOKEN.matcher(masked).replaceAll("$1" + MASK);
+        }
+        if (masked.contains(NodeHubToken.PREFIX)) {
+            masked = HUB_TOKEN.matcher(masked).replaceAll("$1" + MASK);
         }
         return masked;
     }

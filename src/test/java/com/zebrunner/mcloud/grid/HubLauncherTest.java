@@ -3,6 +3,10 @@ package com.zebrunner.mcloud.grid;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.verification.LoggedRequest;
+import com.zebrunner.mcloud.grid.util.NodeHubToken;
+import com.zebrunner.mcloud.grid.util.NodeRegistrationToken;
+import com.zebrunner.mcloud.grid.util.NodeToken;
 import org.eclipse.jetty.server.ServerConnector;
 import org.openqa.grid.internal.utils.configuration.GridHubConfiguration;
 import org.openqa.grid.web.Hub;
@@ -19,9 +23,12 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 
 /**
@@ -84,12 +91,19 @@ public class HubLauncherTest {
      * @return the registration request of zebrunner/appium for the node URL (its id) with the token
      */
     private static String registration(String nodeUrl, String token) {
+        return registration(nodeUrl, token, UDID, "");
+    }
+
+    /**
+     * @param custom more entries of 'custom' of the configuration, e.g. ', "nodeAuth": "hub-token-v1"'
+     */
+    private static String registration(String nodeUrl, String token, String udid, String custom) {
         URI uri = URI.create(nodeUrl);
-        return "{\"capabilities\": [{\"maxInstances\": 1, \"platformName\": \"ANDROID\", \"appium:udid\": \"" + UDID + "\","
+        return "{\"capabilities\": [{\"maxInstances\": 1, \"platformName\": \"ANDROID\", \"appium:udid\": \"" + udid + "\","
                 + " \"appium:deviceName\": \"Pixel\", \"appium:platformVersion\": \"13\"}],"
                 + " \"configuration\": {\"proxy\": \"" + MobileRemoteProxy.class.getName() + "\", \"url\": \"" + nodeUrl + "/wd/hub\","
                 + " \"host\": \"" + uri.getHost() + "\", \"port\": " + uri.getPort() + ", \"id\": \"" + nodeUrl + "\", \"maxSession\": 1,"
-                + " \"register\": true, \"custom\": {\"registrationToken\": \"" + token + "\"}}}";
+                + " \"register\": true, \"nodePolling\": 500, \"custom\": {\"registrationToken\": \"" + token + "\"" + custom + "}}}";
     }
 
     private JsonNode proxyStatus(String id) throws Exception {
@@ -126,6 +140,52 @@ public class HubLauncherTest {
         // another id, also the URL of the node with a path, is not the node
         Assert.assertFalse(proxyStatus(nodeUrl + "/wd/hub").get("success").asBoolean());
         Assert.assertFalse(proxyStatus("http://192.0.2.1:4723").get("success").asBoolean());
+    }
+
+    @Test
+    public void aNodeThatTakesAHubTokenGetsItAndTheRequestsOfTheHubCarryIt() throws Exception {
+        WireMockServer other = new WireMockServer(options().dynamicPort());
+        other.start();
+        try {
+            other.stubFor(get("/wd/hub/status").willReturn(okJson("{\"value\":{\"ready\":true}}")));
+            String nodeUrl = other.baseUrl();
+
+            HttpResponse<String> registered = send("POST", "/grid/register",
+                    registration(nodeUrl, GridFixtures.NODE_TOKEN, UDID + "-hub-token", ", \"nodeAuth\": \"hub-token-v1\""), null);
+
+            Assert.assertEquals(registered.statusCode(), 200, registered.body());
+            String hubToken = registered.headers().firstValue(NodeHubToken.HEADER).orElse(null);
+            Assert.assertEquals(hubToken, NodeHubToken.of(NodeToken.parse(GridFixtures.NODE_TOKEN).orElseThrow()));
+            Instant deadline = Instant.now().plusSeconds(20);
+            while (other.findAll(getRequestedFor(urlEqualTo("/wd/hub/status"))).isEmpty() && Instant.now().isBefore(deadline)) {
+                Thread.sleep(200);
+            }
+            List<LoggedRequest> polls = other.findAll(getRequestedFor(urlEqualTo("/wd/hub/status")));
+            Assert.assertFalse(polls.isEmpty(), "the hub polls the node");
+            for (LoggedRequest poll : polls) {
+                Assert.assertEquals(poll.getHeader(NodeHubToken.HEADER), hubToken);
+                Assert.assertFalse(poll.containsHeader(NodeRegistrationToken.HEADER), "the node token never goes to the node");
+            }
+        } finally {
+            other.stop();
+        }
+    }
+
+    @Test
+    public void aNodeOfAnEarlierAppiumGetsNoHubToken() throws Exception {
+        WireMockServer other = new WireMockServer(options().dynamicPort());
+        other.start();
+        try {
+            other.stubFor(get("/wd/hub/status").willReturn(okJson("{\"value\":{\"ready\":true}}")));
+
+            HttpResponse<String> registered = send("POST", "/grid/register",
+                    registration(other.baseUrl(), GridFixtures.NODE_TOKEN, UDID + "-legacy", ""), null);
+
+            Assert.assertEquals(registered.statusCode(), 200, registered.body());
+            Assert.assertTrue(registered.headers().firstValue(NodeHubToken.HEADER).isEmpty(), registered.headers().toString());
+        } finally {
+            other.stop();
+        }
     }
 
     @Test
