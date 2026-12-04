@@ -1,0 +1,14 @@
+# only pom.xml, src and the scripts are needed by the image build
+.git
+.github
+.idea
+.venv
+target
+tests
+VERSION
+config
+scripts
+*.md
+*.iml
+.DS_Store
+**/.DS_Store

@@ -17,6 +17,8 @@ package com.zebrunner.mcloud.grid.util;
 
 import java.io.IOException;
 import java.net.URI;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -36,11 +38,11 @@ import org.apache.http.util.EntityUtils;
 import com.zebrunner.mcloud.grid.integration.client.Path;
 import com.zebrunner.mcloud.grid.util.HttpClient.Response;
 
-public class HttpClientApache {
+public final class HttpClientApache {
 
-    private static Logger LOGGER = Logger.getLogger(HttpClientApache.class.getName());
+    private static final Logger LOGGER = Logger.getLogger(HttpClientApache.class.getName());
 
-    private final static RequestConfig DEFAULT_REQUEST_CFG = RequestConfig.custom()
+    private static final RequestConfig DEFAULT_REQUEST_CFG = RequestConfig.custom()
             .setConnectionRequestTimeout(1000)
             .setConnectTimeout(1000)
             .setSocketTimeout(3000)
@@ -49,6 +51,7 @@ public class HttpClientApache {
     private RequestConfig requestConfig = DEFAULT_REQUEST_CFG;
 
     private String url;
+    private final Map<String, String> headers = new LinkedHashMap<>();
 
     private HttpClientApache() {
     }
@@ -59,6 +62,11 @@ public class HttpClientApache {
 
     public HttpClientApache withRequestConfig(RequestConfig requestConfig) {
         this.requestConfig = requestConfig;
+        return this;
+    }
+
+    public HttpClientApache withHeader(String name, String value) {
+        headers.put(name, value);
         return this;
     }
 
@@ -129,6 +137,7 @@ public class HttpClientApache {
     }
 
     private Response<String> execute(HttpUriRequest req) {
+        headers.forEach(req::setHeader);
         Response<String> result = new Response<String>();
         try (CloseableHttpClient httpClient = HttpClientBuilder.create()
                 .setDefaultRequestConfig(requestConfig)
@@ -137,7 +146,8 @@ public class HttpClientApache {
             result.setStatus(response.getStatusLine().getStatusCode());
             result.setObject(EntityUtils.toString(response.getEntity()));
         } catch (IOException e) {
-            LOGGER.log(Level.SEVERE, e.getMessage(), e);
+            LOGGER.warning(() -> String.format("Request %s %s failed: %s: %s", req.getMethod(), req.getURI(), e.getClass().getSimpleName(), e.getMessage()));
+            LOGGER.log(Level.FINE, "Request failure", e);
         }
         return result;
     }

@@ -1,6 +1,7 @@
 #!/bin/bash
+# Prints config.json of the hub; entrypoint.sh validates the variables first.
 
-cat <<_EOF
+cat << _EOF
 {
   "host": null,
   "port": 4444,
@@ -14,6 +15,16 @@ cat <<_EOF
   "browserTimeout": $GRID_BROWSER_TIMEOUT,
   "timeout": $GRID_TIMEOUT,
   "debug": $GRID_DEBUG,
-  "proxy": "$GRID_PROXY"
+  "registry": "com.zebrunner.mcloud.grid.MobileGridRegistry",
+  "servlets": [
+    "com.zebrunner.mcloud.grid.servlets.AllSessionsServlet",
+    "com.zebrunner.mcloud.grid.servlets.DevicesServlet",
+    "com.zebrunner.mcloud.grid.servlets.MetricsServlet",
+    "com.zebrunner.mcloud.grid.servlets.PlaywrightServlet",
+    "com.zebrunner.mcloud.grid.servlets.TerminateSessionServlet"
+  ],
+  "withoutServlets": [
+    "org.openqa.grid.web.servlet.LifecycleServlet"
+  ]
 }
 _EOF

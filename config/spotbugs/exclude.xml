@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<FindBugsFilter>
+    <!-- STF DTOs are plain mutable data holders deserialized from JSON -->
+    <Match>
+        <Package name="com.zebrunner.mcloud.grid.models.stf"/>
+        <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+    </Match>
+    <!-- Grid proxies/validators reject invalid input by throwing from constructors by design; no finalizers are involved -->
+    <Match>
+        <Bug pattern="CT_CONSTRUCTOR_THROW"/>
+    </Match>
+    <!-- Proxy identity (equals/hashCode by node id) is implemented in Selenium's BaseRemoteProxy -->
+    <Match>
+        <Class name="com.zebrunner.mcloud.grid.MobileRemoteProxy"/>
+        <Bug pattern="EQ_DOESNT_OVERRIDE_EQUALS"/>
+    </Match>
+    <!-- GridRegistry.getAllProxies returns the ProxySet of the registry: the servlets of Selenium iterate it -->
+    <Match>
+        <Class name="com.zebrunner.mcloud.grid.MobileGridRegistry"/>
+        <Method name="getAllProxies"/>
+        <Bug pattern="EI_EXPOSE_REP"/>
+    </Match>
+    <!-- NodeAuthentication shares the node registry of STF (its caches) with whoever made it: it is a service, not data -->
+    <Match>
+        <Class name="com.zebrunner.mcloud.grid.NodeAuthentication"/>
+        <Field name="verifier"/>
+        <Bug pattern="EI_EXPOSE_REP2"/>
+    </Match>
+    <!-- Tests intentionally use fixtures and mocks in ways SpotBugs dislikes -->
+    <Match>
+        <Class name="~.*Test(\$.*)?"/>
+    </Match>
+</FindBugsFilter>
