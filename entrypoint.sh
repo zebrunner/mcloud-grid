@@ -80,6 +80,7 @@ checkNumber GRID_JETTY_MAX_THREADS "$GRID_JETTY_MAX_THREADS" -1
 checkBoolean GRID_THROW_ON_CAPABILITY_NOT_PRESENT "$GRID_THROW_ON_CAPABILITY_NOT_PRESENT"
 checkBoolean GRID_DEBUG "$GRID_DEBUG"
 checkClassName GRID_CAPABILITY_MATCHER "$GRID_CAPABILITY_MATCHER"
+checkNumber UNHEALTHY_HUB_TIMEOUT "$UNHEALTHY_HUB_TIMEOUT" 0
 # a restart does not fix the configuration: exit 0 stops the restarts of the container
 if [[ "$invalidConfig" == true ]]; then
   log "SEVERE" "The configuration is invalid, the hub is not started: fix the variables above (README.md#configuration) and start the container again."
@@ -93,9 +94,45 @@ fi
 
 log "INFO" "Starting Selenium hub"
 
+# the health of the hub, as the healthcheck of the image asks it
+HEALTH_URL=http://localhost:4444/grid/api/health
+HEALTH_INTERVAL=10
+# how long a stopped hub may take before it is killed, s
+STOP_GRACE=10
+# written by the watchdog when it stops the hub; the file system of the container is kept by a restart
+UNHEALTHY_MARK=/tmp/mcloud-grid.unhealthy
+rm -f "$UNHEALTHY_MARK"
+
+# watchdog <pid>: Docker does not restart an unhealthy container, so the hub of <pid> is stopped when every check of its
+# health has failed for UNHEALTHY_HUB_TIMEOUT: the container exits with 2 and its restart policy starts it again
+watchdog() {
+  local since=""
+  while sleep "$HEALTH_INTERVAL"; do
+    if curl -sf --max-time 4 -o /dev/null "$HEALTH_URL"; then
+      since=""
+      continue
+    fi
+    since="${since:-$SECONDS}"
+    if ((SECONDS - since >= UNHEALTHY_HUB_TIMEOUT)); then
+      log "SEVERE" "[HEALTH] The hub has not been healthy for ${UNHEALTHY_HUB_TIMEOUT}s (UNHEALTHY_HUB_TIMEOUT), it is stopped: the container exits with 2 and its restart policy starts it again."
+      : > "$UNHEALTHY_MARK"
+      kill -s SIGTERM "$1"
+      for ((i = 0; i < STOP_GRACE; i++)); do
+        kill -0 "$1" 2> /dev/null || return 0
+        sleep 1
+      done
+      log "SEVERE" "[HEALTH] The hub did not stop within ${STOP_GRACE}s, it is killed."
+      kill -s SIGKILL "$1"
+      return 0
+    fi
+  done
+}
+
 # shutdown: stops the hub on SIGTERM and SIGINT
+# shellcheck disable=SC2329 # invoked by the trap below
 shutdown() {
   log "INFO" "Shutting down hub"
+  [[ -n "${watchdogPid:-}" ]] && kill "$watchdogPid" 2> /dev/null
   kill -s SIGTERM "$hubPid"
   wait "$hubPid"
   log "INFO" "shutdown complete"
@@ -112,4 +149,15 @@ java ${JAVA_HEAP_OPTS:--Xms1G -Xmx4G} ${JAVA_OPTS} -Djava.net.preferIPv4Stack=tr
   ${SE_OPTS} &
 hubPid=$!
 
+if ((UNHEALTHY_HUB_TIMEOUT > 0)); then
+  watchdog "$hubPid" &
+  watchdogPid=$!
+fi
+
 wait "$hubPid"
+status=$?
+[[ -n "${watchdogPid:-}" ]] && kill "$watchdogPid" 2> /dev/null
+if [[ -e "$UNHEALTHY_MARK" ]]; then
+  exit 2
+fi
+exit "$status"

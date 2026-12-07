@@ -2,8 +2,8 @@
 # Checks of the docker image: build, unprivileged user, the start without STF, the validation of the configuration (exit 0),
 # config generation from env vars, options
 # passed to the JVM and the hub, hub status, the authentication of the users (GRID_AUTH_SECRET), node registration with
-# node tokens verified by a fake STF, the hub status, the console and the healthcheck with a node that does not answer and
-# graceful shutdown.
+# node tokens verified by a fake STF, the hub status, the console and the healthcheck with a node that does not answer, the
+# stop of an unhealthy hub (UNHEALTHY_HUB_TIMEOUT) and graceful shutdown.
 # IMAGE overrides the tag of the built image, DOCKER_BUILD_OPTS adds options to its docker build (CI: the builder and
 # its cache).
 source "$(dirname "$0")/lib.sh"
@@ -19,6 +19,7 @@ NO_STF_CONTAINER="${CONTAINER}-no-stf"
 STF_DOWN_CONTAINER="${CONTAINER}-stf-down"
 INVALID_CONTAINER="${CONTAINER}-invalid"
 AUTH_CONTAINER="${CONTAINER}-auth"
+UNHEALTHY_CONTAINER="${CONTAINER}-unhealthy"
 STF_TOKEN="stf-admin-token-$$"
 # GRID_AUTH_SECRET of the hub with the authentication of the users; it is looked for in the logs
 AUTH_SECRET="grid-auth-secret-of-the-docker-test-$$"
@@ -31,7 +32,7 @@ STF_PID=""
 # called by the EXIT trap of lib.sh
 # shellcheck disable=SC2329
 cleanup() {
-  docker rm -f "$CONTAINER" "$NO_STF_CONTAINER" "$STF_DOWN_CONTAINER" "$INVALID_CONTAINER" "$AUTH_CONTAINER" > /dev/null 2>&1 || true
+  docker rm -f "$CONTAINER" "$NO_STF_CONTAINER" "$STF_DOWN_CONTAINER" "$INVALID_CONTAINER" "$AUTH_CONTAINER" "$UNHEALTHY_CONTAINER" > /dev/null 2>&1 || true
   if [[ -n "$STF_PID" ]]; then
     kill "$STF_PID" 2> /dev/null || true
   fi
@@ -122,7 +123,7 @@ wait_hub() {
 section "configuration"
 # every invalid variable of config.json is logged, then the container exits with 0: a restart does not fix it
 docker run --name "$INVALID_CONTAINER" --env GRID_TIMEOUT=1h --env GRID_DEBUG= --env GRID_CLEAN_UP_CYCLE=0 \
-  --env GRID_NEW_SESSION_WAIT_TIMEOUT=0600000 --env 'GRID_CAPABILITY_MATCHER=a"b' "$IMAGE" > "$WORK/invalid.log" 2>&1
+  --env GRID_NEW_SESSION_WAIT_TIMEOUT=0600000 --env 'GRID_CAPABILITY_MATCHER=a"b' --env UNHEALTHY_HUB_TIMEOUT=-1 "$IMAGE" > "$WORK/invalid.log" 2>&1
 check "an invalid configuration exits with 0" "0" "$?"
 logs="$(cat "$WORK/invalid.log")"
 check_contains "an invalid number is logged" "GRID_TIMEOUT '1h' is not a whole number of at least 0." "$logs"
@@ -130,6 +131,7 @@ check_contains "an empty boolean is logged" "GRID_DEBUG '' is not true or false.
 check_contains "a number below the minimum is logged" "GRID_CLEAN_UP_CYCLE '0' is not a whole number of at least 1." "$logs"
 check_contains "a number that is not a JSON number is logged" "GRID_NEW_SESSION_WAIT_TIMEOUT '0600000' is not a whole number" "$logs"
 check_contains "an invalid class name is logged" "GRID_CAPABILITY_MATCHER 'a\\\"b' is not the name of a Java class." "$logs"
+check_contains "an invalid UNHEALTHY_HUB_TIMEOUT is logged" "UNHEALTHY_HUB_TIMEOUT '-1' is not a whole number of at least 0." "$logs"
 check_contains "the first log line is the banner of the image" $'"message":"\xe2\x94\x81\xe2\x94\x81 mcloud-grid ' \
   "$(head -1 "$WORK/invalid.log")"
 check_not_contains "the hub is not started with an invalid configuration" "Starting Selenium hub" "$logs"
@@ -347,6 +349,29 @@ cmdline="$(docker exec "$CONTAINER" sh -c 'tr "\0" " " < /proc/$(pgrep java)/cmd
 check_contains "JAVA_HEAP_OPTS reach the JVM" "-Xms64m -Xmx512m" "$cmdline"
 check_contains "JAVA_OPTS reach the JVM" "-Dmcloud.test=true" "$cmdline"
 check_contains "SE_OPTS reach the hub" "-hubConfig /opt/selenium/config.json -debug" "$cmdline"
+
+section "an unhealthy hub"
+# Docker does not restart an unhealthy container: the entrypoint stops a hub that stays unhealthy and the container exits
+# with 2, so its restart policy starts it again. A frozen JVM answers no check of the health and does not stop on SIGTERM.
+docker run --detach --name "$UNHEALTHY_CONTAINER" --env UNHEALTHY_HUB_TIMEOUT=15 --env JAVA_HEAP_OPTS="-Xms64m -Xmx512m" "$IMAGE" > /dev/null
+check "the hub to freeze is up" "200" "$(wait_hub "$UNHEALTHY_CONTAINER")"
+docker exec "$UNHEALTHY_CONTAINER" sh -c 'kill -STOP $(pgrep java)'
+for _ in $(seq 1 90); do
+  [[ "$(docker inspect -f '{{.State.Running}}' "$UNHEALTHY_CONTAINER")" == "false" ]] && break
+  sleep 1
+done
+check "the container of a hub unhealthy for UNHEALTHY_HUB_TIMEOUT exits with 2" "false 2" \
+  "$(docker inspect -f '{{.State.Running}} {{.State.ExitCode}}' "$UNHEALTHY_CONTAINER")"
+logs="$(docker logs "$UNHEALTHY_CONTAINER" 2>&1)"
+check_contains "the unhealthy hub is stopped" \
+  "[HEALTH] The hub has not been healthy for 15s (UNHEALTHY_HUB_TIMEOUT), it is stopped: the container exits with 2" "$logs"
+check_contains "a hub that does not stop is killed" "[HEALTH] The hub did not stop within 10s, it is killed." "$logs"
+# what the restart policy does
+docker start "$UNHEALTHY_CONTAINER" > /dev/null
+check "the hub of the restarted container is up" "200" "$(wait_hub "$UNHEALTHY_CONTAINER")"
+docker stop "$UNHEALTHY_CONTAINER" > /dev/null
+check "the restarted container stops as usual, not with 2" "143" "$(docker inspect -f '{{.State.ExitCode}}' "$UNHEALTHY_CONTAINER")"
+docker rm -f "$UNHEALTHY_CONTAINER" > /dev/null 2>&1
 
 section "shutdown"
 start=$SECONDS

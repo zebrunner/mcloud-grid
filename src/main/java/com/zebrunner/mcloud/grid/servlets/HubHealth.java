@@ -67,10 +67,12 @@ public class HubHealth extends RegistryBasedServlet {
         Optional<String> problem = problem();
         Map<String, Object> answer = new TreeMap<>();
         answer.put("healthy", problem.isEmpty());
-        problem.ifPresent(reason -> answer.put("message", "The hub is not healthy: " + reason + ". Restart it: docker restart mcloud-grid."));
+        problem.ifPresent(reason -> answer.put("message", "The hub is not healthy: " + reason + ". The container stops it when it stays "
+                + "so (UNHEALTHY_HUB_TIMEOUT), its restart policy starts it again; or restart it: docker restart mcloud-grid."));
         if (problem.isPresent() && unhealthy.compareAndSet(false, true)) {
             LOGGER.severe(() -> "[HEALTH] The hub is not healthy: " + problem.get() + ". Docker does not restart an unhealthy container: "
-                    + "restart it (docker restart mcloud-grid).");
+                    + "the container stops the hub when it stays so (UNHEALTHY_HUB_TIMEOUT), its restart policy starts it again; "
+                    + "or restart it (docker restart mcloud-grid).");
         } else if (problem.isEmpty() && unhealthy.compareAndSet(true, false)) {
             LOGGER.info("[HEALTH] The hub is healthy again.");
         }
