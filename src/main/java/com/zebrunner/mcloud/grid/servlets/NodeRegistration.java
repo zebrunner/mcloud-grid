@@ -6,7 +6,9 @@ import com.zebrunner.mcloud.grid.util.NodeHubToken;
 import org.apache.commons.lang3.StringUtils;
 import org.eclipse.jetty.servlet.ServletContextHandler;
 import org.openqa.grid.internal.GridRegistry;
+import org.openqa.grid.internal.utils.configuration.GridNodeConfiguration;
 import org.openqa.grid.web.servlet.RegistrationServlet;
+import org.openqa.selenium.json.Json;
 
 import javax.servlet.ReadListener;
 import javax.servlet.ServletInputStream;
@@ -24,7 +26,10 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Logger;
 
@@ -40,6 +45,10 @@ import java.util.logging.Logger;
  * goes on with. stf-proxy of MCloud tells how the node reached it in {@link #TRANSPORT_HEADER}: {@code tls},
  * {@code wireguard} (the tunnel of the nodes) or {@code plain}; a plain registration sent the node token unencrypted: it is
  * refused with NODE_LEGACY_REGISTRATION=false of the hub, logged as a warning otherwise (deprecated).
+ * <p>
+ * The registrations run at once, but do not change the shared default capabilities of Selenium concurrently: a request of
+ * Selenium 2 gets capabilities of its own ({@link #withOwnCapabilities}), the keys Selenium sets in the defaults are set
+ * once before ({@link #warmUpDefaultCapabilities}).
  */
 public class NodeRegistration extends RegistrationServlet {
     private static final long serialVersionUID = 1L;
@@ -53,6 +62,12 @@ public class NodeRegistration extends RegistrationServlet {
     public static final String TRANSPORT_HEADER = "X-MCloud-Node-Transport";
     static final String PLAIN = "plain";
     private static final Duration PLAIN_WARNING_PERIOD = Duration.ofMinutes(10);
+    private static final Json JSON = new Json();
+
+    static {
+        // before any registration: the class is initialized once, in one thread
+        warmUpDefaultCapabilities();
+    }
 
     private final transient NodeRegistrations registrations;
     private final boolean legacyRegistration;
@@ -110,7 +125,7 @@ public class NodeRegistration extends RegistrationServlet {
         // the hub token goes with every answer of the registration, also with a 503 of a registration the hub goes on with:
         // the node does not register again once it is registered
         NodeHubToken.forRegistration(body).ifPresent(token -> response.setHeader(NodeHubToken.HEADER, token));
-        HttpServletRequest detached = new Body(request, body);
+        HttpServletRequest detached = new Body(request, withOwnCapabilities(body));
         try {
             // the response is answered here: the registration may go on after the request is answered
             registrations.register(key(body), () -> process(detached, null));
@@ -150,6 +165,44 @@ public class NodeRegistration extends RegistrationServlet {
         if (response != null) {
             super.reply(response, content);
         }
+    }
+
+    /**
+     * Inserts the keys {@link GridNodeConfiguration#fixUpCapabilities} sets into the default capabilities of Selenium (the
+     * static capabilities of DefaultNodeWebDriver.json, shared by every {@code new GridNodeConfiguration()}), once and in one
+     * thread: a registration request of Selenium still sets them (e.g. {@code new RegistrationRequest()} of a request with the
+     * capabilities in its configuration), concurrent inserts into their TreeMaps corrupt them (an endless loop, a
+     * NullPointerException), the replacement of a value of an existing key does not.
+     */
+    static void warmUpDefaultCapabilities() {
+        new GridNodeConfiguration().fixUpCapabilities();
+    }
+
+    /**
+     * Copies the capabilities of a registration request of Selenium 2 ({@code capabilities} next to {@code configuration}, the
+     * request of zebrunner/appium) into its configuration: RegistrationServlet then builds the request with capabilities of its
+     * own instead of the default ones of Selenium, which it would change in every registration thread at once (see
+     * {@link #warmUpDefaultCapabilities}). It replaces them with the {@code capabilities} of the request afterwards, as before.
+     *
+     * @return the request to register, the body itself if it is not such a request
+     */
+    static byte[] withOwnCapabilities(byte[] body) {
+        Map<String, Object> request;
+        try {
+            request = JSON.toType(new String(body, StandardCharsets.UTF_8), Json.MAP_TYPE);
+        } catch (RuntimeException e) {
+            return body;
+        }
+        if (request == null || !(request.get("configuration") instanceof Map) || !(request.get("capabilities") instanceof Collection)
+                || ((Collection<?>) request.get("capabilities")).isEmpty()) {
+            return body;
+        }
+        @SuppressWarnings("unchecked")
+        Map<String, Object> configuration = new LinkedHashMap<>((Map<String, Object>) request.get("configuration"));
+        configuration.put("capabilities", request.get("capabilities"));
+        Map<String, Object> copy = new LinkedHashMap<>(request);
+        copy.put("configuration", configuration);
+        return JSON.toJson(copy).getBytes(StandardCharsets.UTF_8);
     }
 
     /**
