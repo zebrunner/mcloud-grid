@@ -71,6 +71,8 @@ ENV \
     PLAYWRIGHT_IDLE_TIMEOUT=120 \
     # Log level of the grid code (com.zebrunner)
     MCLOUD_LOG_LEVEL=INFO \
+    # A hub unhealthy for it is stopped, the container exits with 2 (README.md#exit-codes-and-health), s; 0 = never
+    UNHEALTHY_HUB_TIMEOUT=300 \
     # Grid settings
     # As a boolean, maps to "throwOnCapabilityNotPresent"
     GRID_THROW_ON_CAPABILITY_NOT_PRESENT=true \
