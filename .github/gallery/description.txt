@@ -1,0 +1,1 @@
+Selenium Grid hub of Zebrunner MCloud for Appium on real Android and iOS devices, TVs, emulators and simulators: one Appium node per device, the device reserved in STF for the time of a session.
