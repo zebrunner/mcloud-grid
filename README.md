@@ -13,8 +13,8 @@ Feel free to support the development with a [**donation**](https://www.paypal.co
 ## Build
 
 ```bash
-make build VERSION=3.1.1 # public.ecr.aws/zebrunner/mcloud-grid:3.1.1 in the local docker
-make push VERSION=3.1.1  # built by docker buildx and pushed: docker login public.ecr.aws first
+make build VERSION=3.1.2 # public.ecr.aws/zebrunner/mcloud-grid:3.1.2 in the local docker
+make push VERSION=3.1.2  # built by docker buildx and pushed: docker login public.ecr.aws first
 ```
 
 `make build` builds the image for the platform of this machine, `make push` builds `linux/amd64` and `linux/arm64` (`PLATFORMS`) with `docker buildx` and pushes them as one multi-platform image. `IMAGE_REPO` sets another repository (e.g. `IMAGE_REPO=registry.example.com/mcloud-grid`), `VERSION` is the tag and the
@@ -24,7 +24,7 @@ make push VERSION=3.1.1  # built by docker buildx and pushed: docker login publi
 
 The image build compiles and packages the hub; tests and linters run separately (see [Development](#development)).
 
-The file `VERSION` is the release in work (bumped by hand after a release, CONVENTIONS.md#versions), and the version of `pom.xml` with it (`PomVersionTest` checks it). The `publish` job of CI pushes the image of every merge into `develop` after all the checks passed: `public.ecr.aws/zebrunner/mcloud-grid:<VERSION>-develop-<sha>` (7 characters of the commit) and `<VERSION>-develop-latest`, the newest commit of `develop`. Each platform is built on a runner of its own (arm64 on an arm64 runner) and pushed by digest, with the cache of GitHub Actions (`PUSH_OUTPUT` and `PUSH_CACHE` of `make push`), then the job merges them into the image. A release is the tag `<VERSION>` of a merge of `develop` into `main` (CONVENTIONS.md#versions): its CI pushes `public.ecr.aws/zebrunner/mcloud-grid:<VERSION>` and creates the GitHub release.
+The file `VERSION` is the release in work (bumped by hand after a release, CONVENTIONS.md#versions), and the version of `pom.xml` with it (`PomVersionTest` checks it). The `publish` job of CI pushes the image of every merge into `develop` after all the checks passed: `public.ecr.aws/zebrunner/mcloud-grid:<VERSION>-develop-latest`, the newest commit of `develop` and the only image of `develop` kept (its label `org.opencontainers.image.version` is `<VERSION>-develop-<sha>`, 7 characters of the commit; the earlier ones are deleted). Each platform is built on a runner of its own (arm64 on an arm64 runner) and pushed by digest, with the cache of GitHub Actions (`PUSH_OUTPUT` and `PUSH_CACHE` of `make push`), then the job merges them into the image. A release is the tag `<VERSION>` of a merge of `develop` into `main` (CONVENTIONS.md#versions): its CI pushes `public.ecr.aws/zebrunner/mcloud-grid:<VERSION>` and creates the GitHub release.
 
 ## Run
 
@@ -35,7 +35,7 @@ docker run -d -p 4444:4444 -e GRID_NEW_SESSION_WAIT_TIMEOUT=240000 \
   --name mcloud-grid public.ecr.aws/zebrunner/mcloud-grid:<tag>
 ```
 
-`<tag>` is a release (e.g. `2.6`) or a build of `develop` (`<VERSION>-develop-latest`, e.g. `3.1.1-develop-latest`, or `<VERSION>-develop-<sha>`), see [Build](#build); the image has no `latest` tag.
+`<tag>` is a release (e.g. `2.6`) or a build of `develop` (`<VERSION>-develop-latest`, e.g. `3.1.2-develop-latest`), see [Build](#build); the image has no `latest` tag.
 
 The hub runs as an unprivileged user and stops gracefully on `docker stop`. `STF_URL` and `STF_TOKEN` (the access token of an STF admin) are required: the nodes register with their node tokens, which the hub verifies with STF (see [Node registration](#node-registration)); without them the hub starts, logs `STF_URL and STF_TOKEN are not set` (`SEVERE`) and refuses every node, as on the first start of MCloud before an admin of STF has an access token. The first log line is the banner of the image with its version (`IMAGE_VERSION`, the `VERSION` of the build).
 
