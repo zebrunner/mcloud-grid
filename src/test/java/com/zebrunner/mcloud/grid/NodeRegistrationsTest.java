@@ -23,6 +23,7 @@ import java.util.logging.Logger;
 public class NodeRegistrationsTest {
     private static final Duration DEADLINE = Duration.ofMillis(300);
     private static final Duration STUCK = Duration.ofMillis(1500);
+    private static final String SLOW = "[NODE REGISTRATION] A registration of a node has been running";
 
     private static NodeRegistrations registrations(int threads, int queue) {
         return new NodeRegistrations(threads, queue, DEADLINE, STUCK, Instant::now);
@@ -108,8 +109,7 @@ public class NodeRegistrationsTest {
             registrations.register("node-2", done::incrementAndGet);
             Assert.assertEquals(done.get(), 1);
 
-            Thread.sleep(100);
-            registrations.reportSlow();
+            reportSlowUntil(registrations, () -> records.stream().anyMatch(record -> record.getLevel() == Level.WARNING));
             Assert.assertEquals(records.stream().filter(record -> record.getLevel() == Level.WARNING).count(), 1, records.toString());
             int warnings = records.size();
             registrations.reportSlow();
@@ -159,8 +159,8 @@ public class NodeRegistrationsTest {
         logger.addHandler(handler);
         try {
             unavailable(registrations, "node-1", () -> awaitStf(stf));
-            registrations.reportSlow();
-            String warning = messages.stream().filter(message -> message.startsWith("[NODE REGISTRATION] A registration of a node has been running"))
+            reportSlowUntil(registrations, () -> messages.stream().anyMatch(message -> message.startsWith(SLOW)));
+            String warning = messages.stream().filter(message -> message.startsWith(SLOW))
                     .findFirst().orElseThrow(() -> new AssertionError(messages.toString()));
             Assert.assertTrue(warning.contains("awaitStf"), "where it waits: " + warning);
             Assert.assertTrue(warning.contains("Node registration 1"), warning);
@@ -204,6 +204,17 @@ public class NodeRegistrationsTest {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    /**
+     * The node waits for the deadline from the submit of its registration, the registration runs from the start of its
+     * thread: a busy machine starts the thread later, so the registration is slow a moment after the node is answered.
+     */
+    private static void reportSlowUntil(NodeRegistrations registrations, java.util.function.BooleanSupplier reported) throws InterruptedException {
+        waitFor(() -> {
+            registrations.reportSlow();
+            return reported.getAsBoolean();
+        });
     }
 
     private static void waitFor(java.util.function.BooleanSupplier condition) throws InterruptedException {
