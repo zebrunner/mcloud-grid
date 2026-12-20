@@ -5,6 +5,8 @@ import org.openqa.grid.common.RegistrationRequest;
 import org.openqa.grid.internal.utils.configuration.GridNodeConfiguration;
 import org.openqa.selenium.remote.http.HttpClient;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.BiConsumer;
@@ -101,6 +103,15 @@ public final class NodeRegistrationToken {
      */
     public void authenticate(BiConsumer<String, String> setHeader) {
         setHeader.accept(header, token);
+    }
+
+    /**
+     * @param sent the token of a request, e.g. the hub token of the check of a node (/grid/api/proxy)
+     * @return true if it is this token in {@link NodeHubToken#HEADER}, compared in constant time
+     */
+    public boolean isHubToken(String sent) {
+        return NodeHubToken.HEADER.equals(header) && sent != null
+                && MessageDigest.isEqual(token.getBytes(StandardCharsets.UTF_8), sent.trim().getBytes(StandardCharsets.UTF_8));
     }
 
     @Override
