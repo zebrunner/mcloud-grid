@@ -23,10 +23,13 @@ import java.util.logging.Logger;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 
+import com.zebrunner.mcloud.grid.MobileRemoteProxy;
+import com.zebrunner.mcloud.grid.util.NodeHubToken;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.http.HttpStatus;
 import org.eclipse.jetty.servlet.ServletContextHandler;
 import org.openqa.grid.internal.GridRegistry;
+import org.openqa.grid.internal.RemoteProxy;
 import org.openqa.grid.web.servlet.RegistryBasedServlet;
 import org.openqa.selenium.json.Json;
 
@@ -35,8 +38,12 @@ import org.openqa.selenium.json.Json;
  * it every few seconds and registers again when it is not (zebrunner/appium reads {@code success} and {@code msg}), the
  * doctor of mcloud asks it with the id {@code none}.
  * <p>
- * Anyone who reaches the hub may ask it (the port of the nodes is public), so it answers about the given id only (the
- * exact id of a registered node) and never with the configuration or the capabilities of a node. {@link #install} maps
+ * Anyone who reaches the hub may ask it (the port of the nodes, the TLS of STF_URL), so it answers about the given id only
+ * (the exact id of a registered node) and never with the configuration or the capabilities of a node. A node that sends its
+ * hub token in its checks (zebrunner/appium tells it at the registration, {@link NodeHubToken#CHECK_KEY}) is registered for
+ * the requests with its hub token in {@link NodeHubToken#HEADER} only: the others are told that it is not, so the ids and
+ * the Appium ports of the nodes can't be found out without the token; the nodes of an earlier zebrunner/appium do not send
+ * it and are told about to anyone. {@link #install} maps
  * it instead of ProxyStatusServlet of Selenium, which answered with the registration request of the node (its URL, its
  * devices); only GET is answered.
  *
@@ -74,7 +81,7 @@ public class ProxyInfo extends RegistryBasedServlet {
         if (StringUtils.isEmpty(id)) {
             answer.put("success", false);
             answer.put("msg", "The id of the node is missing: /grid/api/proxy?id=<node id>.");
-        } else if (getRegistry().getProxyById(id) == null) {
+        } else if (!isRegistered(getRegistry().getProxyById(id), request.getHeader(NodeHubToken.HEADER))) {
             answer.put("success", false);
             answer.put("msg", "The node is not registered.");
         } else {
@@ -87,5 +94,15 @@ public class ProxyInfo extends RegistryBasedServlet {
         response.setStatus(HttpStatus.SC_OK);
         response.getWriter().write(JSON.toJson(answer));
         response.getWriter().flush();
+    }
+
+    /**
+     * @return true if the request may be told that the node is registered, see {@link MobileRemoteProxy#isRegistrationOf}
+     */
+    static boolean isRegistered(RemoteProxy proxy, String hubToken) {
+        if (proxy instanceof MobileRemoteProxy) {
+            return ((MobileRemoteProxy) proxy).isRegistrationOf(hubToken);
+        }
+        return proxy != null;
     }
 }
