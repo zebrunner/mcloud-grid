@@ -21,13 +21,16 @@ import java.util.Optional;
  * seen on the network between the hub and the node opens the Appium of the nodes of that host only, and never STF.
  * <p>
  * The node gets it in {@link #HEADER} of the answer of {@code /grid/register} (over TLS or the WireGuard tunnel of
- * MCloud) when it tells it takes one ({@link #CUSTOM_KEY} {@link #VERSION} in 'custom' of its configuration). The secret is
+ * MCloud) when it tells it takes one ({@link #CUSTOM_KEY} {@link #VERSION} in 'custom' of its configuration); a node that
+ * tells it sends it back in the checks of its registration ({@link #CHECK_KEY} {@link #VERSION}) is told it is registered
+ * only with it, see ProxyInfo. The secret is
  * NODE_HUB_TOKEN_SECRET (at least {@link #MIN_SECRET_LENGTH} characters) or else random at every start of the hub: a
  * restart changes the hub tokens, the nodes register again and get the new ones. The value is never logged.
  */
 public final class NodeHubToken {
     public static final String HEADER = "X-MCloud-Hub-Token";
     public static final String CUSTOM_KEY = "nodeAuth";
+    public static final String CHECK_KEY = "nodeCheck";
     public static final String VERSION = "hub-token-v1";
     public static final String PREFIX = "mch1.";
     static final String SECRET_ENV = "NODE_HUB_TOKEN_SECRET";
@@ -88,8 +91,20 @@ public final class NodeHubToken {
      * @return true if the node takes a hub token: {@link #CUSTOM_KEY} is {@link #VERSION} in 'custom' of its configuration
      */
     public static boolean isTakenBy(RegistrationRequest request) {
+        return VERSION.equals(custom(request, CUSTOM_KEY));
+    }
+
+    /**
+     * @return true if the node sends its hub token in {@link #HEADER} of the checks of its registration
+     *         ({@code GET /grid/api/proxy}): {@link #CHECK_KEY} is {@link #VERSION} in 'custom' of its configuration
+     */
+    public static boolean isSentInChecksBy(RegistrationRequest request) {
+        return VERSION.equals(custom(request, CHECK_KEY));
+    }
+
+    private static String custom(RegistrationRequest request, String key) {
         GridNodeConfiguration configuration = request.getConfiguration();
-        return configuration != null && configuration.custom != null && VERSION.equals(configuration.custom.get(CUSTOM_KEY));
+        return configuration == null || configuration.custom == null ? null : configuration.custom.get(key);
     }
 
     /**

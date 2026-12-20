@@ -24,6 +24,7 @@ import com.zebrunner.mcloud.grid.util.CapabilityUtils;
 import com.zebrunner.mcloud.grid.util.EnvUtils;
 import com.zebrunner.mcloud.grid.util.HttpClient.Response;
 import com.zebrunner.mcloud.grid.util.HttpClientApache;
+import com.zebrunner.mcloud.grid.util.NodeHubToken;
 import com.zebrunner.mcloud.grid.util.NodeReachability;
 import com.zebrunner.mcloud.grid.util.NodeRegistrationToken;
 import com.zebrunner.mcloud.grid.util.NodeToken;
@@ -138,6 +139,8 @@ public class MobileRemoteProxy extends DefaultRemoteProxy {
     private final NodeRegistrationToken nodeCredential;
     private final NodeToken nodeToken;
     private final String nodeHost;
+    // the node sends its hub token in the checks of its registration (/grid/api/proxy)
+    private final boolean checkedWithHubToken;
     private volatile Instant nodeTokenVerifiedAt;
     private volatile boolean nodeTokenCheckFailed;
     private ScheduledFuture<?> nodeTokenCheck;
@@ -157,6 +160,7 @@ public class MobileRemoteProxy extends DefaultRemoteProxy {
         nodeCredential = accepted.getCredential();
         nodeToken = accepted.getNodeToken();
         nodeHost = accepted.getHost();
+        checkedWithHubToken = accepted.hasHubToken() && NodeHubToken.isSentInChecksBy(accepted.getRequest());
         nodeTokenVerifiedAt = Instant.now();
         try {
             DISCONNECT_ALL_DEVICES.get();
@@ -708,6 +712,15 @@ public class MobileRemoteProxy extends DefaultRemoteProxy {
      */
     public boolean isAtHostOf(MobileRemoteProxy other) {
         return nodeHost != null && nodeHost.equalsIgnoreCase(other.nodeHost);
+    }
+
+    /**
+     * @param hubToken the hub token of the check of the registration of a node ({@code GET /grid/api/proxy}), null without it
+     * @return true if the check may be told that this node is registered: a node that sends its hub token in the checks
+     *         is told so only with its hub token, a node of an earlier zebrunner/appium (no hub token in its checks) always
+     */
+    public boolean isRegistrationOf(String hubToken) {
+        return !checkedWithHubToken || nodeCredential.isHubToken(hubToken);
     }
 
     /**

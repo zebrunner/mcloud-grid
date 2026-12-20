@@ -13,8 +13,8 @@ Feel free to support the development with a [**donation**](https://www.paypal.co
 ## Build
 
 ```bash
-make build VERSION=3.1.3 # public.ecr.aws/zebrunner/mcloud-grid:3.1.3 in the local docker
-make push VERSION=3.1.3  # built by docker buildx and pushed: docker login public.ecr.aws first
+make build VERSION=3.1.4 # public.ecr.aws/zebrunner/mcloud-grid:3.1.4 in the local docker
+make push VERSION=3.1.4  # built by docker buildx and pushed: docker login public.ecr.aws first
 ```
 
 `make build` builds the image for the platform of this machine, `make push` builds `linux/amd64` and `linux/arm64` (`PLATFORMS`) with `docker buildx` and pushes them as one multi-platform image. `IMAGE_REPO` sets another repository (e.g. `IMAGE_REPO=registry.example.com/mcloud-grid`), `VERSION` is the tag and the
@@ -35,7 +35,7 @@ docker run -d -p 4444:4444 -e GRID_NEW_SESSION_WAIT_TIMEOUT=240000 \
   --name mcloud-grid public.ecr.aws/zebrunner/mcloud-grid:<tag>
 ```
 
-`<tag>` is a release (e.g. `2.6`) or a build of `develop` (`<VERSION>-develop-latest`, e.g. `3.1.3-develop-latest`), see [Build](#build); the image has no `latest` tag.
+`<tag>` is a release (e.g. `2.6`) or a build of `develop` (`<VERSION>-develop-latest`, e.g. `3.1.4-develop-latest`), see [Build](#build); the image has no `latest` tag.
 
 The hub runs as an unprivileged user and stops gracefully on `docker stop`. `STF_URL` and `STF_TOKEN` (the access token of an STF admin) are required: the nodes register with their node tokens, which the hub verifies with STF (see [Node registration](#node-registration)); without them the hub starts, logs `STF_URL and STF_TOKEN are not set` (`SEVERE`) and refuses every node, as on the first start of MCloud before an admin of STF has an access token. The first log line is the banner of the image with its version (`IMAGE_VERSION`, the `VERSION` of the build).
 
@@ -126,7 +126,7 @@ A node gets its node token `mcn1.<label>.<secret>` when it joins the farm with a
 - STF verifies the node token of every registered node again every 60 s, without the cache: a node whose token it rejects (`403`: the node is revoked, joined again with a new token, or its address is another one) is unregistered at once, its sessions end and their devices are returned in STF. While STF does not answer, the node is kept for up to 10 minutes since its last verification, then it is unregistered too. The logs name the node by its label, never by its token.
 - A rejected node gets the reason in the answer of `/grid/register` (zebrunner/appium logs it), and the hub logs it once in 10 minutes; see [Troubleshooting](#troubleshooting). The messages never contain a token.
 - The hub checks a node (the requests to STF and to the node above) in one of 8 threads of the registrations, not in the thread of the request, and answers the node within 25 s (below the 60 s of stf-proxy): a registration that is not done by then is answered `503` (`Retry-After: 5`) and goes on, the node is added when it is done. A node whose registration still runs, and every node while the 8 threads are busy and 32 registrations wait, is answered `503` at once. So a registration that hangs (e.g. a request without an answer) holds one thread of the registrations, never the threads of the hub: the hub keeps answering the users, the status and the healthcheck. A registration that runs longer than 25 s is logged with the stack of its thread (`[NODE REGISTRATION] A registration of a node has been running for ...`), one that runs longer than 3 minutes makes the hub unhealthy, see [Exit codes and health](#exit-codes-and-health). `com.zebrunner.mcloud.grid.servlets.NodeRegistration` answers `/grid/register` in place of `RegistrationServlet` of Selenium (the same registration, the request is limited to 1 MiB). The registrations at once (e.g. of all the nodes after a start of the hub) do not change the shared default capabilities of Selenium 3, whose concurrent changes hung the registrations until a restart of the hub.
-- A registered node asks `GET /grid/api/proxy?id=<node id>` every few seconds whether it is still registered and registers again when it is not. The hub answers about that id only (an exact match of the id of a registered node, zebrunner/appium uses its URL) with `success`, `msg` and `id`, never with the configuration or the capabilities of a node; without an id or for an unknown one `success` is `false`. `com.zebrunner.mcloud.grid.servlets.ProxyInfo` answers it in place of the node API of Selenium (`ProxyStatusServlet`), which answered with the registration request of the node (its URL and its devices); only `GET` is answered.
+- A registered node asks `GET /grid/api/proxy?id=<node id>` every few seconds whether it is still registered and registers again when it is not. The hub answers about that id only (an exact match of the id of a registered node, zebrunner/appium uses its URL) with `success`, `msg` and `id`, never with the configuration or the capabilities of a node; without an id or for an unknown one `success` is `false`. A node that tells it sends its hub token in these checks (`"nodeCheck": "hub-token-v1"` in `custom` of its configuration, zebrunner/appium does it with `NODE_REGISTRATION_TOKEN`) is registered only for a request with its [hub token](#hub-token-of-a-node) in `X-MCloud-Hub-Token` (compared in constant time): any other request is told it is not, so nobody finds out the ids and the Appium ports of the nodes without the token. A node with a stale hub token (a restarted hub) is not registered anyway and registers again. The nodes of an earlier zebrunner/appium do not send it and are told about to any request. `com.zebrunner.mcloud.grid.servlets.ProxyInfo` answers it in place of the node API of Selenium (`ProxyStatusServlet`), which answered with the registration request of the node (its URL and its devices); only `GET` is answered.
 - The error pages of the hub (e.g. the `500` of a rejected registration) have the status and the message only: no stack trace, exception class or servlet, and no version of Jetty (also not in the `Server` header). The hub logs the errors.
 
 A node that registers again at the same address (e.g. after the hub restarted) is checked for its token only. The registry replaces a registered node with the same id and ends its sessions, so a node may take the id of a registered node only at the same host (checked as a new node); a node of another host with that id is rejected (`registers with the id '...' of the node ... at another host`): zebrunner/appium uses the URL of the node as its id.
@@ -155,7 +155,7 @@ With `GRID_AUTH_SECRET` the hub takes the requests of the users of [MCloud](http
 
 | Routes | Who |
 | --- | --- |
-| `/wd/hub/status`, `/status`, `/grid/register`, `/grid/api/proxy`, `/grid/api/health` (the nodes, which have their node tokens, and the healthcheck) | anyone |
+| `/wd/hub/status`, `/status`, `/grid/register`, `/grid/api/proxy`, `/grid/api/health` (the nodes, which have their node tokens and hub tokens, and the healthcheck) | anyone |
 | `/wd/hub/*`, `/grid/console`, `/grid/resources`, `/grid/admin/DevicesServlet`, `/grid/admin/AllSessionsServlet`, `/grid/admin/TerminateSessionServlet`, `/grid/admin/PlaywrightServlet` | a user |
 | the others: `/grid/admin/MetricsServlet`, `/grid/api/hub`, `/grid/api/sessions`, ... | an admin of STF |
 
