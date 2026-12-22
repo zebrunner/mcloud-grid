@@ -43,7 +43,7 @@
 		<httpclient.version>4.5.14</httpclient.version>
 		<lombok.version>1.18.48</lombok.version>
 		<testng.version>7.12.0</testng.version>
-		<wiremock.version>3.13.2</wiremock.version>
+		<wiremock.version>3.13.3</wiremock.version>
 		<!-- fixed port of the WireMock-based STF stub used by the 'stf' test group -->
 		<stf.stub.port>18089</stf.stub.port>
 	</properties>
