@@ -13,8 +13,8 @@ Feel free to support the development with a [**donation**](https://www.paypal.co
 ## Build
 
 ```bash
-make build VERSION=3.1.5 # public.ecr.aws/zebrunner/mcloud-grid:3.1.5 in the local docker
-make push VERSION=3.1.5  # built by docker buildx and pushed: docker login public.ecr.aws first
+make build VERSION=3.1.6 # public.ecr.aws/zebrunner/mcloud-grid:3.1.6 in the local docker
+make push VERSION=3.1.6  # built by docker buildx and pushed: docker login public.ecr.aws first
 ```
 
 `make build` builds the image for the platform of this machine, `make push` builds `linux/amd64` and `linux/arm64` (`PLATFORMS`) with `docker buildx` and pushes them as one multi-platform image. `IMAGE_REPO` sets another repository (e.g. `IMAGE_REPO=registry.example.com/mcloud-grid`), `VERSION` is the tag and the
@@ -35,7 +35,7 @@ docker run -d -p 4444:4444 -e GRID_NEW_SESSION_WAIT_TIMEOUT=240000 \
   --name mcloud-grid public.ecr.aws/zebrunner/mcloud-grid:<tag>
 ```
 
-`<tag>` is a release (e.g. `2.6`) or a build of `develop` (`<VERSION>-develop-latest`, e.g. `3.1.5-develop-latest`), see [Build](#build); the image has no `latest` tag.
+`<tag>` is a release (e.g. `2.6`) or a build of `develop` (`<VERSION>-develop-latest`, e.g. `3.1.6-develop-latest`), see [Build](#build); the image has no `latest` tag.
 
 The hub runs as an unprivileged user and stops gracefully on `docker stop`. `STF_URL` and `STF_TOKEN` (the access token of an STF admin) are required: the nodes register with their node tokens, which the hub verifies with STF (see [Node registration](#node-registration)); without them the hub starts, logs `STF_URL and STF_TOKEN are not set` (`SEVERE`) and refuses every node, as on the first start of MCloud before an admin of STF has an access token. The first log line is the banner of the image with its version (`IMAGE_VERSION`, the `VERSION` of the build).
 
@@ -275,7 +275,7 @@ make docker  # docker image checks: user, the start without STF (every node refu
 make load    # short load test of the image with fake Appium nodes and a fake STF
 ```
 
-`tests/lint.sh` and `tests/docker_test.sh` write JUnit XML into `$JUNIT_DIR` when it is set, maven writes it into `target/surefire-reports`. Tests with STF enabled (TestNG group `stf`) run in their own JVM against a WireMock STF stub. Load tests against real grids are described in [LOAD_TESTING.md](LOAD_TESTING.md). CI (`.github/workflows/ci.yml`) runs the same checks on pushes and pull requests: jobs `lint`, `tests` and `docker` (the image checks and a load test with fake Appium nodes and a fake STF; its builds of the image keep their layers, also the Maven dependencies of the build stage, in the cache of GitHub Actions through `DOCKER_BUILD_OPTS` of `tests/docker_test.sh` and `tests/load_local.sh`); dependabot proposes updates weekly.
+`tests/lint.sh` and `tests/docker_test.sh` write JUnit XML into `$JUNIT_DIR` when it is set, maven writes it into `target/surefire-reports`. Tests with STF enabled (TestNG group `stf`) run in their own JVM against a WireMock STF stub. Load tests against real grids are described in [LOAD_TESTING.md](LOAD_TESTING.md). CI (`.github/workflows/ci.yml`) runs the same checks on pushes and pull requests: jobs `lint`, `tests` and `docker` (the image checks and a load test with fake Appium nodes and a fake STF; its builds of the image keep their layers, also the Maven dependencies of the build stage, in the cache of GitHub Actions through `DOCKER_BUILD_OPTS` of `tests/docker_test.sh` and `tests/load_local.sh`); dependabot proposes updates weekly. The jobs of the tests (`tests` and `docker`) skip their steps on the code that passed them before, e.g. after a change of the documentation only (the patterns of `.github/tested-tree-ignore`, README.md#the-tested-trees of mcloud-conventions).
 
 The conventions of the style, the formatting and the tooling of this repository are in [CONVENTIONS.md](CONVENTIONS.md), the same in all the MCloud repositories.
 

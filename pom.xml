@@ -6,7 +6,7 @@
 	<groupId>com.zebrunner</groupId>
 	<artifactId>mcloud-grid</artifactId>
 	<!-- the release in work, the one of the file VERSION (PomVersionTest) -->
-	<version>3.1.5</version>
+	<version>3.1.6</version>
 	<packaging>jar</packaging>
 	<name>Zebrunner Device Farm (Selenium Grid)</name>
 	<properties>
@@ -29,7 +29,7 @@
 		<commons-beanutils.version>1.11.0</commons-beanutils.version>
 		<aircompressor.version>2.0.3</aircompressor.version>
 		<snappy.version>0.5</snappy.version>
-		<httpclient5.version>5.6.6</httpclient5.version>
+		<httpclient5.version>5.7</httpclient5.version>
 		<httpcore5.version>5.5.1</httpcore5.version>
 		<selenium.version>3.141.59</selenium.version>
 		<jetty.version>10.0.26</jetty.version>
@@ -39,11 +39,11 @@
 		<commons-logging.version>1.4.0</commons-logging.version>
 		<commons-io.version>2.22.0</commons-io.version>
 		<commons-lang3.version>3.22.0</commons-lang3.version>
-		<jackson-databind.version>2.23.0</jackson-databind.version>
+		<jackson-databind.version>2.23.1</jackson-databind.version>
 		<httpclient.version>4.5.14</httpclient.version>
 		<lombok.version>1.18.48</lombok.version>
 		<testng.version>7.12.0</testng.version>
-		<wiremock.version>3.13.2</wiremock.version>
+		<wiremock.version>3.13.3</wiremock.version>
 		<!-- fixed port of the WireMock-based STF stub used by the 'stf' test group -->
 		<stf.stub.port>18089</stf.stub.port>
 	</properties>
