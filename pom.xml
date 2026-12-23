@@ -6,7 +6,7 @@
 	<groupId>com.zebrunner</groupId>
 	<artifactId>mcloud-grid</artifactId>
 	<!-- the release in work, the one of the file VERSION (PomVersionTest) -->
-	<version>3.2</version>
+	<version>3.3</version>
 	<packaging>jar</packaging>
 	<name>Zebrunner Device Farm (Selenium Grid)</name>
 	<properties>
