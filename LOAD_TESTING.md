@@ -32,7 +32,7 @@ The example runs 2 session lifecycles, one at a time; *each* session sends `GET 
 
 The test can register in-process fake Appium nodes (`MobileRemoteProxy`, answering `/status`, `/status-adb`, `/status-wda` and session endpoints), so the hub logic and its throughput can be stressed without devices. The fake nodes need the in-process fake STF of the test (`load.fakeStf.port`): it enrolls every fake node with its own node token for `load.fakeNodes.host`, verifies the tokens for the hub (`POST /api/v1/nodes/verify`) and has their devices. `STF_URL` of the hub must point to the fake STF and `STF_TOKEN` must be `fake-stf-token`; the hub must reach the fake nodes at `load.fakeNodes.host`.
 
-Local hub in Docker (builds the image from this repo; `make load` runs a short version): the hub and the Maven container share a docker network, the hub reaches the fake STF (`FAKE_STF_PORT`, `18090` by default) and the fake nodes in the Maven container by its name:
+Local hub in Docker (builds the image from this repo; `make load` runs a short version): the hub and the Maven container share a docker network, the hub reaches the fake STF (`FAKE_STF_PORT`, `18090` by default) and the fake nodes in the Maven container by its name. `HUB_ENV="NAME=value ..."` passes more env vars to the hub container, `DOCKER_BUILD_OPTS` more options to its docker build:
 
 ```bash
 tests/load_local.sh -Dload.fakeNodes=40 -Dload.sessions=600 -Dload.concurrency=80

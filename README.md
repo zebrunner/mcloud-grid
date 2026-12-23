@@ -1,14 +1,17 @@
-# Zebrunner Device Farm - Selenium Hub
+# Zebrunner MCloud Grid
 
-Enhanced Selenium/Appium Grid for automating Android and iOS devices including TVs (Android, Tizen, Apple) and emulators/simulators. It is a Selenium 3 hub with a mobile proxy (`MobileRemoteProxy`) and capability matcher (`MobileCapabilityMatcher`): one Appium node is one device, devices are reserved in [STF](https://github.com/zebrunner/stf) for the time of a session.
-
-Feel free to support the development with a [**donation**](https://www.paypal.com/donate/?hosted_button_id=MNHYYCYHAKUVA) for the next improvements.
-
-<p style="text-align: center;">
-  <a href="https://zebrunner.com/"><img alt="Zebrunner" src="https://github.com/zebrunner/zebrunner/raw/master/docs/img/zebrunner_intro.png"></a>
-</p>
+Enhanced Selenium/Appium Grid for automating Android and iOS devices including TVs (Android, Tizen, Apple) and emulators/simulators. It is a Selenium 3 hub with a mobile proxy (`MobileRemoteProxy`) and capability matcher (`MobileCapabilityMatcher`): one Appium node is one device, devices are reserved in [STF](https://github.com/zebrunner/stf) for the time of a session. The image is `linux/amd64` and `linux/arm64`, the hub of [Zebrunner MCloud](https://github.com/zebrunner/mcloud) (`TAG_SELENIUM_HUB` of its `.env`).
 
 > Follow the installation and configuration guide in [MCloud](https://github.com/zebrunner/mcloud) to reuse this image effectively.
+
+## Image contents
+
+| Component | Version |
+| --- | --- |
+| Base image | `ubuntu:26.04` of public.ecr.aws/docker/library, pinned by digest (Dependabot updates it) |
+| Java | Temurin 11 of the builder `maven:3.9.16-eclipse-temurin-11`: a runtime of the modules of the hub only (`jlink`) |
+| [Selenium](https://github.com/SeleniumHQ/selenium) | 3.141.59, the hub with its Jetty 10 (`javax.servlet`) |
+| `curl`, `ca-certificates`, `procps` | pinned by version in the `Dockerfile`: the healthcheck, the CA certificates, `pgrep` |
 
 ## Build
 
@@ -17,10 +20,7 @@ make build VERSION=3.2   # public.ecr.aws/zebrunner/mcloud-grid:3.2 in the local
 make push VERSION=3.2    # built by docker buildx and pushed: docker login public.ecr.aws first
 ```
 
-`make build` builds the image for the platform of this machine, `make push` builds `linux/amd64` and `linux/arm64` (`PLATFORMS`) with `docker buildx` and pushes them as one multi-platform image. `IMAGE_REPO` sets another repository (e.g. `IMAGE_REPO=registry.example.com/mcloud-grid`), `VERSION` is the tag and the
-`org.opencontainers.image.version` label (`dev` by default, required by `push`). `make push` uses the buildx builder
-`mcloud` (docker-container driver), which it creates once; another platform than the one of the machine needs QEMU
-(`docker run --privileged --rm tonistiigi/binfmt --install all`).
+`make build` builds the image for the platform of this machine, `make push` builds `linux/amd64` and `linux/arm64` (`PLATFORMS`) with `docker buildx` and pushes them as one multi-platform image. `IMAGE_REPO` sets another repository (e.g. `IMAGE_REPO=registry.example.com/mcloud-grid`), `VERSION` is the tag and the `org.opencontainers.image.version` label (`dev` by default, required by `push`). `make push` uses the buildx builder `mcloud` (docker-container driver), which it creates once; another platform than the one of the machine needs QEMU (`docker run --privileged --rm tonistiigi/binfmt --install all`).
 
 The image build compiles and packages the hub; tests and linters run separately (see [Development](#development)).
 
@@ -35,7 +35,7 @@ docker run -d -p 4444:4444 -e GRID_NEW_SESSION_WAIT_TIMEOUT=240000 \
   --name mcloud-grid public.ecr.aws/zebrunner/mcloud-grid:<tag>
 ```
 
-`<tag>` is a release (e.g. `2.6`) or a build of `develop` (`<VERSION>-develop-latest`, e.g. `3.2-develop-latest`), see [Build](#build); the image has no `latest` tag.
+`<tag>` is a release (e.g. `3.1.6`) or a build of `develop` (`<VERSION>-develop-latest`, e.g. `3.2-develop-latest`), see [Build](#build); the image has no `latest` tag.
 
 The hub runs as an unprivileged user and stops gracefully on `docker stop`. `STF_URL` and `STF_TOKEN` (the access token of an STF admin) are required: the nodes register with their node tokens, which the hub verifies with STF (see [Node registration](#node-registration)); without them the hub starts, logs `STF_URL and STF_TOKEN are not set` (`SEVERE`) and refuses every node, as on the first start of MCloud before an admin of STF has an access token. The first log line is the banner of the image with its version (`IMAGE_VERSION`, the `VERSION` of the build).
 
@@ -56,6 +56,7 @@ The hub runs as an unprivileged user and stops gracefully on `docker stop`. `STF
 | `JAVA_HEAP_OPTS` | `-Xms1G -Xmx4G` | JVM heap of the hub |
 | `JAVA_OPTS` | | Other JVM options |
 | `JAVA_HOME`, `PATH`, `LANG` | `/opt/java/openjdk`, its `bin` first, `C.UTF-8` | The Java runtime of the image (Temurin 11, the modules of the hub only) and the UTF-8 locale |
+| `IMAGE_VERSION` | the `VERSION` of the build | The version of the image in the first log line |
 | `SE_OPTS` | | Extra hub options, e.g. `-debug`; `-servlets` replaces the [servlets](#endpoints) of the hub config |
 | `CHECK_NODE_REACHABILITY` | `true` | Reject the registration of a node the hub cannot connect to |
 | `NODE_REACHABILITY_TIMEOUT` | `2` | Connection timeout of that check, s |
@@ -95,8 +96,7 @@ The `_TIMEOUT` variables in seconds of this table (but `STF_TIMEOUT`, a positive
 
 A session sends no message for its device to STF, which ends a reservation after its timeout (`STF_TIMEOUT`, `zebrunner:STF_TIMEOUT`) without one: the hub keeps the reservation of every running session (`POST /api/v1/user/devices/<udid>/keepalive` of STF, with the token the device is reserved with) every third of its timeout, from 30 s to 5 minutes. When STF answers that the device is not reserved by that user any more (`403`: released in STF, or reserved by another user after the reservation ended) the session ends at once (`The device is not reserved in STF by the user of the session ... any more`), its device is not returned; another answer is logged and tried again, an STF without the route (`404`) is skipped.
 
-A request that leaves the queue without a device (`newSessionWaitTimeout` or a gone client) is logged as a warning with the
-matching devices: busy, down and ignored ones with the reason (e.g. `low battery: 12% (discharging), below 15%`).
+A request that leaves the queue without a device (`newSessionWaitTimeout` or a gone client) is logged as a warning with the matching devices: busy, down and ignored ones with the reason (e.g. `low battery: 12% (discharging), below 15%`).
 
 ### Capabilities
 
@@ -265,7 +265,7 @@ The nodes are answered `503` (`The hub did not register the node within 25s`, `T
 
 ## Development
 
-Requirements: docker, python 3 (for the linters), hadolint on macOS (`brew install hadolint`). `tests/mvn.sh` runs the pinned Maven + JDK toolchain in `maven:3.9.16-eclipse-temurin-11`, so host-wide `mvn` and Java installs are optional.
+Requirements: docker, python 3 (for the linters), hadolint on macOS (`brew install hadolint`). `tests/mvn.sh` runs the pinned Maven + JDK toolchain in `maven:3.9.16-eclipse-temurin-11`, so host-wide `mvn` and Java installs are optional; `MVN=mvn` (e.g. `make test MVN=mvn`) takes the Maven and the JDK 11 of the machine instead.
 
 ```bash
 make check   # everything CI runs
@@ -273,13 +273,21 @@ make lint    # yaml, GitHub workflows, Dockerfile, markdown, shell scripts, the 
 make test    # unit and STF integration tests, coverage in target/site/jacoco
 make docker  # docker image checks: user, the start without STF (every node refused), config generation, options, endpoints, node registration with a fake STF, graceful shutdown
 make load    # short load test of the image with fake Appium nodes and a fake STF
+make build VERSION=<tag>   # the image for this machine, see Build
+make push VERSION=<tag>    # the image for PLATFORMS, pushed, see Build
 ```
 
-`tests/lint.sh` and `tests/docker_test.sh` write JUnit XML into `$JUNIT_DIR` when it is set, maven writes it into `target/surefire-reports`. Tests with STF enabled (TestNG group `stf`) run in their own JVM against a WireMock STF stub. Load tests against real grids are described in [LOAD_TESTING.md](LOAD_TESTING.md). CI (`.github/workflows/ci.yml`) runs the same checks on pushes and pull requests: jobs `lint`, `tests` and `docker` (the image checks and a load test with fake Appium nodes and a fake STF; its builds of the image keep their layers, also the Maven dependencies of the build stage, in the cache of GitHub Actions through `DOCKER_BUILD_OPTS` of `tests/docker_test.sh` and `tests/load_local.sh`); dependabot proposes updates weekly. The jobs of the tests (`tests` and `docker`) skip their steps on the code that passed them before, e.g. after a change of the documentation only (the patterns of `.github/tested-tree-ignore`, README.md#the-tested-trees of mcloud-conventions).
+`tests/lint.sh` and `tests/docker_test.sh` write JUnit XML into `$JUNIT_DIR` when it is set, maven writes it into `target/surefire-reports`. Tests with STF enabled (TestNG group `stf`) run in their own JVM against a WireMock STF stub. Load tests against real grids are described in [LOAD_TESTING.md](LOAD_TESTING.md). CI (`.github/workflows/ci.yml`) runs the same checks on pushes and pull requests to `develop` and `main`, on the tags of the releases and by hand: jobs `lint` (the reusable workflow of mcloud-conventions, with checkstyle and SpotBugs), `private-values` (no value of a real farm, CONVENTIONS.md#private-values), `tests` and `docker` (the image checks and a load test with fake Appium nodes and a fake STF; its builds of the image keep their layers, also the Maven dependencies of the build stage, in the cache of GitHub Actions through `DOCKER_BUILD_OPTS` of `tests/docker_test.sh` and `tests/load_local.sh`), then `publish` (the image, see [Build](#build)) and, for a tag, `release`. Dependabot opens one pull request a week per ecosystem (a group of its updates; the security updates stay one pull request each): the dependencies and plugins of `pom.xml` (`maven`, without the major updates of Selenium, WireMock, plexus-xml and Jetty), the images of the `Dockerfile` (`docker`, without a new major of Java and Maven) and the GitHub Actions; the shared linters of `tests/requirements-lint.txt` are updated in mcloud-conventions. The jobs of the tests (`tests` and `docker`) skip their steps on the code that passed them before, e.g. after a change of the documentation only (the patterns of `.github/tested-tree-ignore`, README.md#the-tested-trees of mcloud-conventions).
 
 The conventions of the style, the formatting and the tooling of this repository are in [CONVENTIONS.md](CONVENTIONS.md), the same in all the MCloud repositories.
 
 ## Support
+
+Feel free to support the development with a [**donation**](https://www.paypal.com/donate/?hosted_button_id=MNHYYCYHAKUVA) for the next improvements.
+
+<p align="center">
+  <a href="https://zebrunner.com/"><img alt="Zebrunner" src="https://github.com/zebrunner/zebrunner/raw/master/docs/img/zebrunner_intro.png"></a>
+</p>
 
 - [Zebrunner PRO](https://zebrunner.com)
 - [Zebrunner CE](https://zebrunner.github.io/community-edition)
