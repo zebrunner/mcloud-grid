@@ -53,9 +53,6 @@ ENV \
     STF_DEVICE_UNAUTHORIZED_IGNORE_TIMEOUT=600 \
     STF_DEVICE_UNHEALTHY_IGNORE_TIMEOUT=60 \
     STF_DEVICE_MANUALLY_RESERVED_TIMEOUT=180 \
-    # the battery level in %, 0 turns the check off
-    STF_DEVICE_LOW_BATTERY_THRESHOLD=15 \
-    STF_DEVICE_LOW_BATTERY_IGNORE_TIMEOUT=3600 \
     # Node registration (README.md#node-registration): the networks are comma separated, empty = any
     CHECK_NODE_REACHABILITY=true \
     NODE_REACHABILITY_TIMEOUT=2 \

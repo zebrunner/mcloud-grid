@@ -37,6 +37,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
@@ -59,9 +60,8 @@ public final class STFClient {
 
     private static final Duration STF_DEVICE_MANUALLY_RESERVED_TIMEOUT = EnvUtils.getDurationInSeconds("STF_DEVICE_MANUALLY_RESERVED_TIMEOUT", Duration.ofMinutes(3));
 
-    // a device charged below the threshold (%) is skipped by automation for the timeout; 0 disables the check
-    private static final int LOW_BATTERY_THRESHOLD = EnvUtils.getInt("STF_DEVICE_LOW_BATTERY_THRESHOLD", 15);
-    private static final Duration LOW_BATTERY_TIMEOUT = EnvUtils.getDurationInSeconds("STF_DEVICE_LOW_BATTERY_IGNORE_TIMEOUT", Duration.ofHours(1));
+    // the variables of the removed low battery threshold of the hub: STF decides the low battery of a device now
+    static final List<String> REMOVED_LOW_BATTERY_VARIABLES = List.of("STF_DEVICE_LOW_BATTERY_THRESHOLD", "STF_DEVICE_LOW_BATTERY_IGNORE_TIMEOUT");
 
     // STF answers the reservation, the return and remoteConnect after the device did, or 504 after 5 seconds
     // (lib/units/api/controllers/user.ts of STF): the grid waits longer than that
@@ -162,17 +162,12 @@ public final class STFClient {
 
         boolean available = Boolean.TRUE.equals(stfDevice.getPresent()) && Boolean.TRUE.equals(stfDevice.getReady());
         // only for an available device: STF keeps the last battery of a disconnected one
-        if (available) {
-            Integer battery = batteryPercent(stfDevice.getBattery());
-            if (isLowBattery(battery, LOW_BATTERY_THRESHOLD)) {
-                String status = stfDevice.getBattery().getStatus();
-                IgnoredDevices.ignore(deviceUDID, LOW_BATTERY_TIMEOUT,
-                        String.format("low battery: %s%% (%s), below %s%%", battery, StringUtils.defaultIfBlank(status, "unknown"), LOW_BATTERY_THRESHOLD));
-                LOGGER.warning(() -> String.format("[%s][%s] Battery of the device is %s%% (%s), below %s%% (STF_DEVICE_LOW_BATTERY_THRESHOLD), "
-                                + "it is ignored for %s seconds.", deviceUDID, sessionUUID, battery, StringUtils.defaultIfBlank(status, "unknown"),
-                        LOW_BATTERY_THRESHOLD, LOW_BATTERY_TIMEOUT.toSeconds()));
-                return null;
-            }
+        if (available && Boolean.TRUE.equals(stfDevice.getLowBattery())) {
+            String battery = batteryDescription(stfDevice.getBattery());
+            IgnoredDevices.ignore(deviceUDID, UNHEALTHY_TIMEOUT, "low battery: " + battery);
+            LOGGER.warning(() -> String.format("[%s][%s] STF reports a low battery of the device: %s, it is ignored for %s seconds.",
+                    deviceUDID, sessionUUID, battery, UNHEALTHY_TIMEOUT.toSeconds()));
+            return null;
         }
         // true when the device was reserved by this call, so it must be returned if a later step fails
         boolean reservedNow = false;
@@ -274,18 +269,46 @@ public final class STFClient {
         return (int) Math.round(battery.getLevel() * 100 / scale);
     }
 
-    static boolean isLowBattery(Integer percent, int threshold) {
-        return threshold > 0 && percent != null && percent < threshold;
+    /**
+     * @return the charge and the status of the battery for the log, e.g. "12% (discharging)", "unknown (unknown)"
+     */
+    static String batteryDescription(Battery battery) {
+        Integer percent = batteryPercent(battery);
+        String status = battery == null ? null : battery.getStatus();
+        return String.format("%s (%s)", percent == null ? "unknown" : percent + "%", StringUtils.defaultIfBlank(status, "unknown"));
     }
 
     /**
      * @return the low battery check of the configuration, for the log
      */
     public static String lowBatteryCheck() {
-        if (!IS_STF_ENABLED || LOW_BATTERY_THRESHOLD <= 0) {
+        if (!IS_STF_ENABLED) {
             return "off";
         }
-        return String.format("below %s%% the device is ignored for %ss", LOW_BATTERY_THRESHOLD, LOW_BATTERY_TIMEOUT.toSeconds());
+        return String.format("by the lowBattery flag of STF, the device is ignored for %ss", UNHEALTHY_TIMEOUT.toSeconds());
+    }
+
+    /**
+     * @return the warning about the variables of the removed low battery threshold of the hub that are still set, empty when
+     *         none is set
+     */
+    static Optional<String> removedLowBatteryVariablesWarning(Function<String, String> environment) {
+        List<String> set = REMOVED_LOW_BATTERY_VARIABLES.stream()
+                .filter(name -> StringUtils.isNotBlank(environment.apply(name)))
+                .collect(Collectors.toList());
+        if (set.isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(String.format("[CONFIGURATION] %s %s ignored: the low battery of a device is decided by STF now, its threshold "
+                        + "is configured in STF (STF_LOW_BATTERY_THRESHOLD and STF_LOW_BATTERY_RELEASE of STF).",
+                String.join(" and ", set), set.size() == 1 ? "is" : "are"));
+    }
+
+    /**
+     * Logs a warning when a variable of the removed low battery threshold of the hub is still set.
+     */
+    public static void warnRemovedLowBatteryVariables() {
+        removedLowBatteryVariablesWarning(System::getenv).ifPresent(LOGGER::warning);
     }
 
     private static STFDevice notReady(String deviceUDID, String sessionUUID) {
