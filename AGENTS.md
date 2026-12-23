@@ -22,5 +22,5 @@ The rules of all the Zebrunner MCloud repositories, synced from [mcloud-conventi
 
 mcloud-grid is the docker image of a Java 11 application (Maven, Selenium 3 hub); README.md documents it, its `## Development` section the `make` targets and what they check. The rules of Java: [Java](CONVENTIONS.md#java).
 
-- `make test` is `mvn verify`: the unit and the STF integration tests with the coverage; `tests/mvn.sh` runs Maven with JDK 11 in docker, when the machine has no JDK 11.
+- `make test` is `mvn verify`: the unit and the STF integration tests with the coverage; Maven runs with JDK 11 in docker (`tests/mvn.sh`), `MVN=mvn` takes the Maven and the JDK 11 of the machine.
 - `make docker` checks the image (`tests/docker_test.sh`), `make load` is a short load test with fake Appium nodes; the load tests of real grids: LOAD_TESTING.md.
