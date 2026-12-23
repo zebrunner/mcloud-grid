@@ -1,4 +1,4 @@
-# only pom.xml, src and the scripts are needed by the image build
+# only pom.xml, src/main, generate_config, entrypoint.sh and logger.properties are needed by the image build
 .git
 .github
 .idea
@@ -12,3 +12,17 @@ scripts
 *.iml
 .DS_Store
 **/.DS_Store
+# the unit tests: mvn package -DskipTests compiles them, the jar does not take them
+src/test
+# the files that the image does not take: a change of a file of the build context builds the image of develop again
+# (README.md#the-skipped-builds of mcloud-conventions); BuildKit reads .dockerignore and Dockerfile anyway
+.dockerignore
+.editorconfig
+.gitignore
+.hadolint.yaml
+.mcloud-conventions
+.pymarkdown
+.shellcheckrc
+.yamllint
+LICENSE
+Makefile
