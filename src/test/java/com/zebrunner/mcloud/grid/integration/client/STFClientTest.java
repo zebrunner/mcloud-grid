@@ -340,7 +340,7 @@ public class STFClientTest {
         String one = STFClient.removedLowBatteryVariablesWarning(name -> "STF_DEVICE_LOW_BATTERY_THRESHOLD".equals(name) ? "15" : null)
                 .orElseThrow();
         Assert.assertTrue(one.startsWith("[CONFIGURATION] STF_DEVICE_LOW_BATTERY_THRESHOLD is ignored: "), one);
-        Assert.assertTrue(one.contains("STF_LOW_BATTERY_THRESHOLD and STF_LOW_BATTERY_RELEASE of STF"), one);
+        Assert.assertTrue(one.contains("STF_PROCESSOR_LOW_BATTERY_THRESHOLD and STF_PROCESSOR_LOW_BATTERY_RELEASE of the STF processor"), one);
 
         String both = STFClient.removedLowBatteryVariablesWarning(name -> "1").orElseThrow();
         Assert.assertTrue(both.startsWith("[CONFIGURATION] STF_DEVICE_LOW_BATTERY_THRESHOLD and STF_DEVICE_LOW_BATTERY_IGNORE_TIMEOUT are ignored: "),

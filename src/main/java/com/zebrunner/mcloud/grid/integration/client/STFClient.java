@@ -300,7 +300,7 @@ public final class STFClient {
             return Optional.empty();
         }
         return Optional.of(String.format("[CONFIGURATION] %s %s ignored: the low battery of a device is decided by STF now, its threshold "
-                        + "is configured in STF (STF_LOW_BATTERY_THRESHOLD and STF_LOW_BATTERY_RELEASE of STF).",
+                        + "is configured in STF (STF_PROCESSOR_LOW_BATTERY_THRESHOLD and STF_PROCESSOR_LOW_BATTERY_RELEASE of the STF processor).",
                 String.join(" and ", set), set.size() == 1 ? "is" : "are"));
     }
 

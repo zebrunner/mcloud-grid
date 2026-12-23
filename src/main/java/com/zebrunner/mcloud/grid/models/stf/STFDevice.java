@@ -38,7 +38,7 @@ public class STFDevice {
     private String abi;
     private Boolean airplaneMode;
     private Battery battery;
-    // STF decides it with its threshold and release level (STF_LOW_BATTERY_THRESHOLD, STF_LOW_BATTERY_RELEASE); null = false
+    // STF decides it with its threshold and release level (STF_PROCESSOR_LOW_BATTERY_THRESHOLD, STF_PROCESSOR_LOW_BATTERY_RELEASE); null = false
     private Boolean lowBattery;
     private Browser browser;
     private String channel;
