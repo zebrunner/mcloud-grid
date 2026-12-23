@@ -684,7 +684,7 @@ public class MobileGridRegistryTest {
         logger.setLevel(Level.WARNING);
         logger.addHandler(capture);
         try {
-            IgnoredDevices.ignore("emulator-5554", Duration.ofHours(1), "low battery: 12% (discharging), below 15%");
+            IgnoredDevices.ignore("emulator-5554", Duration.ofMinutes(1), "low battery: 12% (discharging)");
             node(NODE_URL, "emulator-5554");
             RequestHandler handler = request("Android");
 
@@ -693,7 +693,7 @@ public class MobileGridRegistryTest {
             String warning = warnings.stream().filter(message -> message.startsWith("No device was found")).findFirst().orElse("");
             Assert.assertTrue(warning.contains("matching devices: 1, busy: 0, down: 0, ignored: 1"), warning);
             Assert.assertTrue(warning.contains("emulator-5554"), warning);
-            Assert.assertTrue(warning.contains("low battery: 12% (discharging), below 15%"), warning);
+            Assert.assertTrue(warning.contains("low battery: 12% (discharging)"), warning);
         } finally {
             logger.removeHandler(capture);
             logger.setLevel(level);

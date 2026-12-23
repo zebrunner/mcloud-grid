@@ -1,4 +1,4 @@
-# Zebrunner MCloud Selenium Hub
+# Zebrunner MCloud Grid
 
 - A Selenium 3 hub with a mobile proxy (`MobileRemoteProxy`) and a capability matcher (`MobileCapabilityMatcher`) for Appium nodes of real devices.
 - Android and iOS phones and tablets, Android TV, Apple TV, Tizen TV, emulators and simulators.

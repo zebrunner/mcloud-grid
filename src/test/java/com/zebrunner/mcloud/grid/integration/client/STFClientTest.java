@@ -33,7 +33,6 @@ import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
-import static com.github.tomakehurst.wiremock.client.WireMock.put;
 import static com.github.tomakehurst.wiremock.client.WireMock.putRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlMatching;
@@ -267,35 +266,47 @@ public class STFClientTest {
         assertIgnoredFor(Duration.ofMinutes(1));
     }
 
-    public void lowBatteryDeviceIsIgnoredForAnHour() {
-        stf.devices(device(UDID).battery(14, 100, "charging"));
+    public void deviceWithLowBatteryInStfIsIgnoredForTheUnhealthyTimeout() {
+        stf.devices(device(UDID).lowBattery(true).battery(14, 100, "charging"));
 
         Assert.assertNull(STFClient.reserveSTFDevice(UDID, Platform.IOS, caps("iOS"), SESSION));
-        assertIgnoredFor(Duration.ofHours(1));
-        Assert.assertEquals(IgnoredDevices.get(UDID).get().getReason(), "low battery: 14% (charging), below 15%");
+        assertIgnoredFor(Duration.ofMinutes(1));
+        Assert.assertEquals(IgnoredDevices.get(UDID).get().getReason(), "low battery: 14% (charging)");
         assertNoReservationRequest();
     }
 
     public void lowBatteryUsesScaleOfAndroid() {
-        stf.devices(device(UDID).battery(7, 50, "discharging"));
+        stf.devices(device(UDID).lowBattery(true).battery(7, 50, "discharging"));
 
         Assert.assertNull(STFClient.reserveSTFDevice(UDID, Platform.ANDROID, caps("Android"), SESSION));
-        assertIgnoredFor(Duration.ofHours(1));
+        Assert.assertEquals(IgnoredDevices.get(UDID).get().getReason(), "low battery: 14% (discharging)");
         assertNoReservationRequest();
     }
 
-    public void lowBatteryOfDeviceReservedByAnotherUserIgnoresItForAnHour() {
-        stf.devices(device(UDID).owner("someone-else").battery(5, 100, "discharging"));
+    public void lowBatteryWithoutTheLevelIsUnknown() {
+        stf.devices(device(UDID).lowBattery(true));
 
         Assert.assertNull(STFClient.reserveSTFDevice(UDID, Platform.IOS, caps("iOS"), SESSION));
-        assertIgnoredFor(Duration.ofHours(1));
+        Assert.assertEquals(IgnoredDevices.get(UDID).get().getReason(), "low battery: unknown (unknown)");
     }
 
-    public void deviceChargedToThresholdIsReserved() {
-        stf.devices(device(UDID).battery(15, 100, "discharging"));
+    public void lowBatteryOfDeviceReservedByAnotherUserIgnoresIt() {
+        stf.devices(device(UDID).owner("someone-else").lowBattery(true).battery(5, 100, "discharging"));
 
+        Assert.assertNull(STFClient.reserveSTFDevice(UDID, Platform.IOS, caps("iOS"), SESSION));
+        assertIgnoredFor(Duration.ofMinutes(1));
+        Assert.assertEquals(IgnoredDevices.get(UDID).get().getReason(), "low battery: 5% (discharging)");
+    }
+
+    public void deviceWithoutTheLowBatteryFlagOfStfIsReservedAtAnyLevel() {
+        // the hub has no threshold of its own: STF decides the low battery
+        stf.devices(device(UDID).battery(3, 100, "discharging"));
         Assert.assertNotNull(STFClient.reserveSTFDevice(UDID, Platform.IOS, caps("iOS"), SESSION));
         Assert.assertFalse(IgnoredDevices.isIgnored(UDID));
+
+        stf.devices(device("other").lowBattery(false).battery(3, 100, "discharging"));
+        Assert.assertNotNull(STFClient.reserveSTFDevice("other", Platform.IOS, caps("iOS"), SESSION));
+        Assert.assertFalse(IgnoredDevices.isIgnored("other"));
     }
 
     public void deviceWithoutBatteryIsReserved() {
@@ -305,7 +316,7 @@ public class STFClientTest {
     }
 
     public void lastBatteryOfAbsentDeviceIsNotChecked() {
-        stf.devices(device(UDID).present(false).battery(3, 100, "discharging"));
+        stf.devices(device(UDID).present(false).lowBattery(true).battery(3, 100, "discharging"));
 
         Assert.assertNull(STFClient.reserveSTFDevice(UDID, Platform.IOS, caps("iOS"), SESSION));
         assertIgnoredFor(Duration.ofMinutes(1));
@@ -321,11 +332,18 @@ public class STFClientTest {
         Assert.assertEquals(STFClient.batteryPercent(battery(41.0, 0.0)), Integer.valueOf(41));
     }
 
-    public void lowBatteryThreshold() {
-        Assert.assertTrue(STFClient.isLowBattery(14, 15));
-        Assert.assertFalse(STFClient.isLowBattery(15, 15));
-        Assert.assertFalse(STFClient.isLowBattery(null, 15));
-        Assert.assertFalse(STFClient.isLowBattery(0, 0), "0 disables the check");
+    public void removedLowBatteryVariablesAreWarnedAbout() {
+        Assert.assertEquals(STFClient.removedLowBatteryVariablesWarning(name -> null), Optional.empty());
+        Assert.assertEquals(STFClient.removedLowBatteryVariablesWarning(name -> " "), Optional.empty());
+
+        String one = STFClient.removedLowBatteryVariablesWarning(name -> "STF_DEVICE_LOW_BATTERY_THRESHOLD".equals(name) ? "15" : null)
+                .orElseThrow();
+        Assert.assertTrue(one.startsWith("[CONFIGURATION] STF_DEVICE_LOW_BATTERY_THRESHOLD is ignored: "), one);
+        Assert.assertTrue(one.contains("STF_PROCESSOR_LOW_BATTERY_THRESHOLD and STF_PROCESSOR_LOW_BATTERY_RELEASE of the STF processor"), one);
+
+        String both = STFClient.removedLowBatteryVariablesWarning(name -> "1").orElseThrow();
+        Assert.assertTrue(both.startsWith("[CONFIGURATION] STF_DEVICE_LOW_BATTERY_THRESHOLD and STF_DEVICE_LOW_BATTERY_IGNORE_TIMEOUT are ignored: "),
+                both);
     }
 
     private static Battery battery(Double level, Double scale) {
@@ -413,18 +431,16 @@ public class STFClientTest {
         assertIgnoredFor(Duration.ofMinutes(10));
     }
 
-    public void reservationWithoutResponseMarksDeviceUnhealthyWithGridToken() {
+    public void reservationWithoutResponseIgnoresDeviceAndReturnsItsLateReservation() {
         stf.devices(device(UDID));
         stf.user("personal-token", "john");
         stf.server().stubFor(post("/api/v1/user/devices").willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
-        stf.server().stubFor(put("/api/v1/devices/" + UDID).willReturn(okJson("{\"success\":true}")));
 
         Assert.assertNull(STFClient.reserveSTFDevice(UDID, Platform.IOS, caps("iOS", "zebrunner:STF_TOKEN", "personal-token"), SESSION));
 
-        // STF reads the update from the 'device' field; the operation needs an admin token, so the grid one is used
-        stf.server().verify(putRequestedFor(urlEqualTo("/api/v1/devices/" + UDID))
-                .withHeader("Authorization", equalTo("Bearer " + DEFAULT_TOKEN))
-                .withRequestBody(equalToJson("{\"device\":{\"status\":\"unhealthy\"}}")));
+        stf.server().verify(deleteRequestedFor(urlEqualTo("/api/v1/user/devices/" + UDID))
+                .withHeader("Authorization", equalTo("Bearer personal-token")));
+        stf.server().verify(0, putRequestedFor(urlMatching("/api/v1/devices/.*")));
         assertIgnoredFor(Duration.ofMinutes(10));
     }
 
@@ -435,30 +451,20 @@ public class STFClientTest {
 
         Assert.assertNotNull(STFClient.reserveSTFDevice(UDID, Platform.IOS, caps("iOS"), SESSION));
         Assert.assertFalse(IgnoredDevices.get(UDID).isPresent());
-        stf.server().verify(0, putRequestedFor(urlMatching("/api/v1/devices/.*")));
     }
 
-    public void deviceNotRespondingToReservationIsMarkedUnhealthyAndReturned() {
+    public void deviceNotRespondingToReservationIsIgnoredAndReturnedButNotMarkedUnhealthy() {
         stf.devices(device(UDID));
         stf.server().stubFor(post("/api/v1/user/devices").willReturn(aResponse().withStatus(504)
                 .withBody("{\"success\":false,\"description\":\"Device is not responding\"}")));
-        stf.server().stubFor(put("/api/v1/devices/" + UDID).willReturn(okJson("{\"success\":true}")));
 
         Assert.assertNull(STFClient.reserveSTFDevice(UDID, Platform.IOS, caps("iOS"), SESSION));
 
-        stf.server().verify(putRequestedFor(urlEqualTo("/api/v1/devices/" + UDID))
-                .withRequestBody(equalToJson("{\"device\":{\"status\":\"unhealthy\"}}")));
+        // STF marks the device unhealthy itself and clears the mark when the device answers again
+        stf.server().verify(0, putRequestedFor(urlMatching("/api/v1/devices/.*")));
         // the device may join the group after the answer of STF
         stf.server().verify(deleteRequestedFor(urlEqualTo("/api/v1/user/devices/" + UDID)));
         assertIgnoredFor(Duration.ofMinutes(10));
-    }
-
-    public void rejectedReservationDoesNotMarkDeviceUnhealthy() {
-        stf.devices(device(UDID));
-        stf.server().stubFor(post("/api/v1/user/devices").willReturn(aResponse().withStatus(403)));
-
-        Assert.assertNull(STFClient.reserveSTFDevice(UDID, Platform.IOS, caps("iOS"), SESSION));
-        stf.server().verify(0, putRequestedFor(urlMatching("/api/v1/devices/.*")));
     }
 
     public void failedRemoteConnectFailsReservationAndReturnsDevice() {

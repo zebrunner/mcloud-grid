@@ -119,6 +119,7 @@ public final class StfStub {
         private String usage;
         private String remoteConnectUrl;
         private String battery;
+        private Boolean lowBattery;
         // the node STF bound the device to: the node of GridFixtures.NODE_TOKEN
         private String node = GridFixtures.NODE_LABEL;
 
@@ -169,6 +170,14 @@ public final class StfStub {
             return this;
         }
 
+        /**
+         * @param lowBattery the flag STF decides with its threshold and release level
+         */
+        public DeviceJson lowBattery(boolean lowBattery) {
+            this.lowBattery = lowBattery;
+            return this;
+        }
+
         @Override
         public String toString() {
             StringBuilder json = new StringBuilder("{\"serial\":\"").append(serial).append('"')
@@ -185,6 +194,9 @@ public final class StfStub {
             }
             if (battery != null) {
                 json.append(",\"battery\":").append(battery);
+            }
+            if (lowBattery != null) {
+                json.append(",\"lowBattery\":").append(lowBattery);
             }
             if (remoteConnectUrl != null) {
                 json.append(",\"remoteConnectUrl\":\"").append(remoteConnectUrl).append('"');
