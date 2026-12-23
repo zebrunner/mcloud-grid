@@ -33,7 +33,6 @@ import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
-import static com.github.tomakehurst.wiremock.client.WireMock.put;
 import static com.github.tomakehurst.wiremock.client.WireMock.putRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlMatching;
@@ -413,18 +412,16 @@ public class STFClientTest {
         assertIgnoredFor(Duration.ofMinutes(10));
     }
 
-    public void reservationWithoutResponseMarksDeviceUnhealthyWithGridToken() {
+    public void reservationWithoutResponseIgnoresDeviceAndReturnsItsLateReservation() {
         stf.devices(device(UDID));
         stf.user("personal-token", "john");
         stf.server().stubFor(post("/api/v1/user/devices").willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
-        stf.server().stubFor(put("/api/v1/devices/" + UDID).willReturn(okJson("{\"success\":true}")));
 
         Assert.assertNull(STFClient.reserveSTFDevice(UDID, Platform.IOS, caps("iOS", "zebrunner:STF_TOKEN", "personal-token"), SESSION));
 
-        // STF reads the update from the 'device' field; the operation needs an admin token, so the grid one is used
-        stf.server().verify(putRequestedFor(urlEqualTo("/api/v1/devices/" + UDID))
-                .withHeader("Authorization", equalTo("Bearer " + DEFAULT_TOKEN))
-                .withRequestBody(equalToJson("{\"device\":{\"status\":\"unhealthy\"}}")));
+        stf.server().verify(deleteRequestedFor(urlEqualTo("/api/v1/user/devices/" + UDID))
+                .withHeader("Authorization", equalTo("Bearer personal-token")));
+        stf.server().verify(0, putRequestedFor(urlMatching("/api/v1/devices/.*")));
         assertIgnoredFor(Duration.ofMinutes(10));
     }
 
@@ -435,30 +432,20 @@ public class STFClientTest {
 
         Assert.assertNotNull(STFClient.reserveSTFDevice(UDID, Platform.IOS, caps("iOS"), SESSION));
         Assert.assertFalse(IgnoredDevices.get(UDID).isPresent());
-        stf.server().verify(0, putRequestedFor(urlMatching("/api/v1/devices/.*")));
     }
 
-    public void deviceNotRespondingToReservationIsMarkedUnhealthyAndReturned() {
+    public void deviceNotRespondingToReservationIsIgnoredAndReturnedButNotMarkedUnhealthy() {
         stf.devices(device(UDID));
         stf.server().stubFor(post("/api/v1/user/devices").willReturn(aResponse().withStatus(504)
                 .withBody("{\"success\":false,\"description\":\"Device is not responding\"}")));
-        stf.server().stubFor(put("/api/v1/devices/" + UDID).willReturn(okJson("{\"success\":true}")));
 
         Assert.assertNull(STFClient.reserveSTFDevice(UDID, Platform.IOS, caps("iOS"), SESSION));
 
-        stf.server().verify(putRequestedFor(urlEqualTo("/api/v1/devices/" + UDID))
-                .withRequestBody(equalToJson("{\"device\":{\"status\":\"unhealthy\"}}")));
+        // STF marks the device unhealthy itself and clears the mark when the device answers again
+        stf.server().verify(0, putRequestedFor(urlMatching("/api/v1/devices/.*")));
         // the device may join the group after the answer of STF
         stf.server().verify(deleteRequestedFor(urlEqualTo("/api/v1/user/devices/" + UDID)));
         assertIgnoredFor(Duration.ofMinutes(10));
-    }
-
-    public void rejectedReservationDoesNotMarkDeviceUnhealthy() {
-        stf.devices(device(UDID));
-        stf.server().stubFor(post("/api/v1/user/devices").willReturn(aResponse().withStatus(403)));
-
-        Assert.assertNull(STFClient.reserveSTFDevice(UDID, Platform.IOS, caps("iOS"), SESSION));
-        stf.server().verify(0, putRequestedFor(urlMatching("/api/v1/devices/.*")));
     }
 
     public void failedRemoteConnectFailsReservationAndReturnsDevice() {
