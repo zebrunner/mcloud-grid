@@ -2,7 +2,8 @@
 FROM public.ecr.aws/docker/library/maven:3.9.16-eclipse-temurin-11 AS builder
 
 WORKDIR /src
-# dependencies are cached in their own layer while the sources change
+# dependencies are cached in their own layer while the sources change; .mvn/maven.config retries Maven Central on 429
+COPY .mvn ./.mvn
 COPY pom.xml .
 RUN mvn -B -ntp dependency:go-offline
 COPY src ./src
