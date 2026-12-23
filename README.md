@@ -87,16 +87,16 @@ The variables of the hub config (`GRID_*`), `NODE_LEGACY_REGISTRATION`, `NODE_HU
 | `INACTIVITY_RELEASE_TIMEOUT` | `60` | A device whose session timed out before it started is skipped for, s |
 | `STF_DEVICE_INVALID_RESPONSE_IGNORE_TIMEOUT` | `600` | A device with an invalid STF status or failed reservation is skipped for, s |
 | `STF_DEVICE_UNAUTHORIZED_IGNORE_TIMEOUT` | `600` | A device unauthorized in STF is skipped for, s |
-| `STF_DEVICE_UNHEALTHY_IGNORE_TIMEOUT` | `60` | An unhealthy or not ready device is skipped for, s |
+| `STF_DEVICE_UNHEALTHY_IGNORE_TIMEOUT` | `60` | An unhealthy or not ready device, or a present and ready one with a low battery in STF, is skipped for, s |
 | `STF_DEVICE_MANUALLY_RESERVED_TIMEOUT` | `180` | A device reserved in STF by another user is skipped for, s |
-| `STF_DEVICE_LOW_BATTERY_THRESHOLD` | `15` | A present and ready device charged below this level (%) in STF (Android and iOS) is skipped by automation; `0` disables the check |
-| `STF_DEVICE_LOW_BATTERY_IGNORE_TIMEOUT` | `3600` | A device with a low battery is skipped for, s; it is checked again by the next request after that |
+
+The low battery of a device (Android and iOS) is decided by STF: the hub skips a present and ready device whose `lowBattery` flag is set in STF for `STF_DEVICE_UNHEALTHY_IGNORE_TIMEOUT` and logs its level and status (`low battery: 12% (discharging)`). STF sets the flag below its threshold and clears it when the device is charged to its release level (`STF_PROCESSOR_LOW_BATTERY_THRESHOLD`, `15` %, and `STF_PROCESSOR_LOW_BATTERY_RELEASE`, `25` %, of the STF processor, [zebrunner/stf#1306](https://github.com/zebrunner/stf/pull/1306)), so STF and its users see why automation does not take the device. `STF_DEVICE_LOW_BATTERY_THRESHOLD` and `STF_DEVICE_LOW_BATTERY_IGNORE_TIMEOUT` of the hub are removed: when one of them is still set, the hub logs a `WARNING` at the start that it is ignored.
 
 The `_TIMEOUT` variables in seconds of this table (but `STF_TIMEOUT`, a positive number) and `NODE_REACHABILITY_TIMEOUT`, `MAX_NEW_COMMAND_TIMEOUT`, `PLAYWRIGHT_IDLE_TIMEOUT` are whole numbers, `0` or more: an invalid or negative value is logged (`WARNING`) and the default is used.
 
 A session sends no message for its device to STF, which ends a reservation after its timeout (`STF_TIMEOUT`, `zebrunner:STF_TIMEOUT`) without one: the hub keeps the reservation of every running session (`POST /api/v1/user/devices/<udid>/keepalive` of STF, with the token the device is reserved with) every third of its timeout, from 30 s to 5 minutes. When STF answers that the device is not reserved by that user any more (`403`: released in STF, or reserved by another user after the reservation ended) the session ends at once (`The device is not reserved in STF by the user of the session ... any more`), its device is not returned; another answer is logged and tried again, an STF without the route (`404`) is skipped.
 
-A request that leaves the queue without a device (`newSessionWaitTimeout` or a gone client) is logged as a warning with the matching devices: busy, down and ignored ones with the reason (e.g. `low battery: 12% (discharging), below 15%`).
+A request that leaves the queue without a device (`newSessionWaitTimeout` or a gone client) is logged as a warning with the matching devices: busy, down and ignored ones with the reason (e.g. `low battery: 12% (discharging)`).
 
 ### Capabilities
 

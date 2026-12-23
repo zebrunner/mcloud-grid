@@ -270,6 +270,7 @@ public class MobileRemoteProxy extends DefaultRemoteProxy {
                 MAX_NEW_COMMAND_TIMEOUT == null ? "none" : MAX_NEW_COMMAND_TIMEOUT.toSeconds() + "s",
                 STFClient.lowBatteryCheck(),
                 UNHEALTHY_MOBILE_TIMEOUT.toSeconds(), INACTIVITY_RELEASE_TIMEOUT.toSeconds()));
+        STFClient.warnRemovedLowBatteryVariables();
     }
 
     public void beforeCommand(TestSession session, HttpServletRequest request, HttpServletResponse response) {
