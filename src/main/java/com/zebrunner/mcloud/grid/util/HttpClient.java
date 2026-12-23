@@ -26,7 +26,6 @@ import org.apache.http.client.methods.HttpDelete;
 import org.apache.http.client.methods.HttpEntityEnclosingRequestBase;
 import org.apache.http.client.methods.HttpGet;
 import org.apache.http.client.methods.HttpPost;
-import org.apache.http.client.methods.HttpPut;
 import org.apache.http.client.methods.HttpRequestBase;
 import org.apache.http.entity.ContentType;
 import org.apache.http.entity.StringEntity;
@@ -111,10 +110,6 @@ public final class HttpClient {
 
         public <R> Response<R> post(Class<R> responseClass, Object requestEntity) {
             return execute(responseClass, HttpPost::new, requestEntity);
-        }
-
-        public <R> Response<R> put(Class<R> responseClass, Object requestEntity) {
-            return execute(responseClass, HttpPut::new, requestEntity);
         }
 
         public <R> Response<R> delete(Class<R> responseClass) {
