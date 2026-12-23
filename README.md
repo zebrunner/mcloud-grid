@@ -265,7 +265,7 @@ The nodes are answered `503` (`The hub did not register the node within 25s`, `T
 
 ## Development
 
-Requirements: docker, python 3 (for the linters), hadolint on macOS (`brew install hadolint`). `tests/mvn.sh` runs the pinned Maven + JDK toolchain in `maven:3.9.16-eclipse-temurin-11`, so host-wide `mvn` and Java installs are optional; `MVN=mvn` (e.g. `make test MVN=mvn`) takes the Maven and the JDK 11 of the machine instead.
+Requirements: docker, python 3 (for the linters), hadolint on macOS (`brew install hadolint`). `tests/mvn.sh` runs the pinned Maven + JDK toolchain in `maven:3.9.16-eclipse-temurin-11`, so host-wide `mvn` and Java installs are optional; `MVN=mvn` (e.g. `make test MVN=mvn`) takes the Maven and the JDK 11 of the machine instead. `.mvn/maven.config` makes Maven retry Maven Central up to 10 times when it answers 429 or 503 (its rate limit hits the shared IP addresses of the CI runners), in CI, in the image build and locally.
 
 ```bash
 make check   # everything CI runs
