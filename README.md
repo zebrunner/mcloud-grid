@@ -16,15 +16,15 @@ Enhanced Selenium/Appium Grid for automating Android and iOS devices including T
 ## Build
 
 ```bash
-make build VERSION=3.3   # public.ecr.aws/zebrunner/mcloud-grid:3.3 in the local docker
-make push VERSION=3.3    # built by docker buildx and pushed: docker login public.ecr.aws first
+make build VERSION=<version>   # public.ecr.aws/zebrunner/mcloud-grid:<version> in the local docker
+make push VERSION=<version>    # built by docker buildx and pushed: docker login public.ecr.aws first
 ```
 
 `make build` builds the image for the platform of this machine, `make push` builds `linux/amd64` and `linux/arm64` (`PLATFORMS`) with `docker buildx` and pushes them as one multi-platform image. `IMAGE_REPO` sets another repository (e.g. `IMAGE_REPO=registry.example.com/mcloud-grid`), `VERSION` is the tag and the `org.opencontainers.image.version` label (`dev` by default, required by `push`). `make push` uses the buildx builder `mcloud` (docker-container driver), which it creates once; another platform than the one of the machine needs QEMU (`docker run --privileged --rm tonistiigi/binfmt --install all`).
 
 The image build compiles and packages the hub; tests and linters run separately (see [Development](#development)).
 
-The file `VERSION` is the release in work (bumped by hand after a release, CONVENTIONS.md#versions), and the version of `pom.xml` with it (`PomVersionTest` checks it). The `publish` job of CI pushes the image of every merge into `develop` after all the checks passed: `public.ecr.aws/zebrunner/mcloud-grid:<VERSION>-develop-latest`, the newest commit of `develop` and the only image of `develop` kept (its label `org.opencontainers.image.version` is `<VERSION>-develop-<sha>`, 7 characters of the commit; the earlier ones are deleted). Each platform is built on a runner of its own (arm64 on an arm64 runner) and pushed by digest, with the cache of GitHub Actions (`PUSH_OUTPUT` and `PUSH_CACHE` of `make push`), then the job merges them into the image. A release is the tag `<VERSION>` of a merge of `develop` into `main` (CONVENTIONS.md#versions): its CI pushes `public.ecr.aws/zebrunner/mcloud-grid:<VERSION>` and creates the GitHub release.
+The version is the tag of git of a release, no file keeps it (CONVENTIONS.md#versions): the version of `pom.xml` is always `dev`, the image takes its version from the build (`VERSION`). The `publish` job of CI pushes the image of every merge into `develop` after all the checks passed: `public.ecr.aws/zebrunner/mcloud-grid:develop-latest`, the newest commit of `develop` and the only image of `develop` kept (its label `org.opencontainers.image.version` is `develop-<sha>`, 7 characters of the commit; the earlier ones are deleted). Each platform is built on a runner of its own (arm64 on an arm64 runner) and pushed by digest, with the cache of GitHub Actions (`PUSH_OUTPUT` and `PUSH_CACHE` of `make push`), then the job merges them into the image. A release is `make release VERSION=<version>` ([the releases](https://github.com/zebrunner/mcloud-conventions/blob/main/README.md#the-releases) of mcloud-conventions): it opens the pull request of `develop` into `main`, a maintainer merges it after its CI and tags the merge commit `<version>`; CI of the tag pushes `public.ecr.aws/zebrunner/mcloud-grid:<version>` and creates the GitHub release.
 
 ## Run
 
@@ -35,7 +35,7 @@ docker run -d -p 4444:4444 -e GRID_NEW_SESSION_WAIT_TIMEOUT=240000 \
   --name mcloud-grid public.ecr.aws/zebrunner/mcloud-grid:<tag>
 ```
 
-`<tag>` is a release (e.g. `3.1.6`) or a build of `develop` (`<VERSION>-develop-latest`, e.g. `3.3-develop-latest`), see [Build](#build); the image has no `latest` tag.
+`<tag>` is a release (`<version>`, see [the releases](https://github.com/zebrunner/mcloud-grid/releases)) or the build of `develop` (`develop-latest`), see [Build](#build); the image has no `latest` tag.
 
 The hub runs as an unprivileged user and stops gracefully on `docker stop`. `STF_URL` and `STF_TOKEN` (the access token of an STF admin) are required: the nodes register with their node tokens, which the hub verifies with STF (see [Node registration](#node-registration)); without them the hub starts, logs `STF_URL and STF_TOKEN are not set` (`SEVERE`) and refuses every node, as on the first start of MCloud before an admin of STF has an access token. The first log line is the banner of the image with its version (`IMAGE_VERSION`, the `VERSION` of the build).
 
@@ -275,6 +275,7 @@ make docker  # docker image checks: user, the start without STF (every node refu
 make load    # short load test of the image with fake Appium nodes and a fake STF
 make build VERSION=<tag>   # the image for this machine, see Build
 make push VERSION=<tag>    # the image for PLATFORMS, pushed, see Build
+make release VERSION=<version>   # the pull request of a release into main, see Build
 ```
 
 `tests/lint.sh` and `tests/docker_test.sh` write JUnit XML into `$JUNIT_DIR` when it is set, maven writes it into `target/surefire-reports`. Tests with STF enabled (TestNG group `stf`) run in their own JVM against a WireMock STF stub. Load tests against real grids are described in [LOAD_TESTING.md](LOAD_TESTING.md). CI (`.github/workflows/ci.yml`) runs the same checks on pushes and pull requests to `develop` and `main`, on the tags of the releases and by hand: jobs `lint` (the reusable workflow of mcloud-conventions, with checkstyle and SpotBugs), `private-values` (no value of a real farm, CONVENTIONS.md#private-values), `tests` and `docker` (the image checks and a load test with fake Appium nodes and a fake STF; its builds of the image keep their layers, also the Maven dependencies of the build stage, in the cache of GitHub Actions through `DOCKER_BUILD_OPTS` of `tests/docker_test.sh` and `tests/load_local.sh`), then `publish` (the image, see [Build](#build)) and, for a tag, `release`. Dependabot opens one pull request a week per ecosystem (a group of its updates; the security updates stay one pull request each): the dependencies and plugins of `pom.xml` (`maven`, without the major updates of Selenium, WireMock, plexus-xml and Jetty), the images of the `Dockerfile` (`docker`, without a new major of Java and Maven) and the GitHub Actions; the shared linters of `tests/requirements-lint.txt` are updated in mcloud-conventions. The jobs of the tests (`tests` and `docker`) skip their steps on the code that passed them before, e.g. after a change of the documentation only (the patterns of `.github/tested-tree-ignore`, README.md#the-tested-trees of mcloud-conventions).

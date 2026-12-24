@@ -34,7 +34,7 @@ PLATFORMS ?= linux/amd64,linux/arm64
 PUSH_OUTPUT ?= --tag $(IMAGE_REPO):$(VERSION) --push
 PUSH_CACHE ?=
 
-.PHONY: help check lint test docker load build push
+.PHONY: help check lint test docker load release build push
 
 check: ## everything below, as CI runs it; every step runs, the failed ones fail the target
 	@status=0; for target in lint test docker load; do $(MAKE) --no-print-directory $$target || status=1; done; exit $$status
@@ -50,6 +50,9 @@ docker: ## the docker image checks (tests/docker_test.sh)
 
 load: ## a short load test of the image with fake Appium nodes (tests/load_local.sh), see LOAD_TESTING.md
 	tests/load_local.sh -Dload.fakeNodes=10 -Dload.sessions=200 -Dload.concurrency=20 -Dload.maxErrorRate=0
+
+release: ## the pull request of a release into main: make release VERSION=<X.Y or X.Y.Z>
+	tests/release.sh "$(VERSION)"
 
 build: ## the image IMAGE_REPO:VERSION for the platform of this machine: make build VERSION=<tag>
 	docker build --progress=plain --provenance=false --build-arg VERSION=$(VERSION) --tag $(IMAGE_REPO):$(VERSION) .
