@@ -67,6 +67,8 @@ ENV \
     # Playwright sessions (README.md#playwright), an option of the farm
     PLAYWRIGHT_ENABLED=false \
     PLAYWRIGHT_IDLE_TIMEOUT=120 \
+    # Prometheus metrics of the grid (README.md#metrics), an option of the farm, true or false
+    METRICS_ENABLED=false \
     # Log level of the grid code (com.zebrunner)
     MCLOUD_LOG_LEVEL=INFO \
     # A hub unhealthy for it is stopped, the container exits with 2 (README.md#exit-codes-and-health), s; 0 = never

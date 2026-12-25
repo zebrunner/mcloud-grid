@@ -51,6 +51,7 @@ public class MobileGridRegistryTest {
     @BeforeMethod
     public void setUp() {
         IgnoredDevices.clear();
+        GridMetrics.reset(false);
         GridHubConfiguration config = new GridHubConfiguration();
         config.capabilityMatcher = new MobileCapabilityMatcher();
         config.registry = StfConfiguredRegistry.class.getName();
@@ -70,6 +71,7 @@ public class MobileGridRegistryTest {
         registry.stop();
         Thread.interrupted();
         IgnoredDevices.clear();
+        GridMetrics.reset(false);
     }
 
     /**
@@ -433,6 +435,74 @@ public class MobileGridRegistryTest {
         Assert.assertEquals(registry.getActiveSessions().size(), 1);
         Assert.assertEquals(registry.getNewSessionRequestCount(), 0);
         Assert.assertEquals(proxy.events, List.of("prepare"));
+    }
+
+    private static String sessionMetrics() {
+        StringBuilder out = new StringBuilder();
+        GridMetrics.writeSessions(out);
+        return out.toString();
+    }
+
+    /**
+     * Ends the session as the hub does and waits for the release of its device.
+     */
+    private void end(TestSession session, SessionTerminationReason reason) throws InterruptedException {
+        registry.terminate(session, reason);
+        await("the end of the session", () -> session.getSlot().getProxy().getTotalUsed() == 0);
+    }
+
+    @Test
+    public void sessionsOfADeviceAreCountedByTheirOutcome() throws Exception {
+        GridMetrics.reset(true);
+        node(NODE_URL, "emulator-5554");
+
+        end(boundSession(request("Android")), SessionTerminationReason.CLIENT_STOPPED_SESSION);
+        end(boundSession(request("Android")), SessionTerminationReason.CLIENT_STOPPED_SESSION);
+        end(boundSession(request("Android")), SessionTerminationReason.CREATIONFAILED);
+        end(boundSession(request("Android")), SessionTerminationReason.TIMEOUT);
+        TestSession terminated = boundSession(request("Android"));
+        terminated.put(GridMetrics.TERMINATED, true);
+        end(terminated, SessionTerminationReason.CLIENT_STOPPED_SESSION);
+
+        String metrics = sessionMetrics();
+        String device = "udid=\"emulator-5554\",device=\"Pixel-emulator-5554\",platform=\"ANDROID\"";
+        Assert.assertTrue(metrics.contains("mcloud_grid_device_sessions_total{" + device
+                + ",outcome=\"aborted\",reason=\"terminated\"} 1\n"
+                + "mcloud_grid_device_sessions_total{" + device + ",outcome=\"aborted\",reason=\"timeout\"} 1\n"
+                + "mcloud_grid_device_sessions_total{" + device + ",outcome=\"completed\",reason=\"client_stopped_session\"} 2\n"
+                + "mcloud_grid_device_sessions_total{" + device + ",outcome=\"not_started\",reason=\"creationfailed\"} 1\n"), metrics);
+        Assert.assertTrue(metrics.contains("mcloud_grid_device_session_seconds_total{" + device + "} "), metrics);
+        Assert.assertTrue(metrics.contains("mcloud_grid_queue_wait_seconds_count{platform=\"ANDROID\"} 5\n"), metrics);
+        Assert.assertTrue(metrics.contains("mcloud_grid_session_duration_seconds_bucket{platform=\"ANDROID\",le=\"+Inf\"} 5\n"), metrics);
+    }
+
+    @Test
+    public void failedPreparationAndRequestWithoutADeviceAreCounted() throws Exception {
+        GridMetrics.reset(true);
+        TestProxy notReady = node(NODE_URL, "emulator-5554");
+        notReady.ready = false;
+        RequestHandler handler = request("Android");
+        await("the release of the slot", () -> notReady.getTotalUsed() == 0 && !notReady.events.isEmpty());
+
+        registry.removeNewSessionRequest(handler);
+
+        String metrics = sessionMetrics();
+        Assert.assertTrue(metrics.contains("mcloud_grid_device_preparation_failures_total{udid=\"emulator-5554\","
+                + "device=\"Pixel-emulator-5554\",platform=\"ANDROID\"} 1\n"), metrics);
+        Assert.assertTrue(metrics.contains("mcloud_grid_queue_timeouts_total{platform=\"ANDROID\"} 1\n"), metrics);
+        Assert.assertFalse(metrics.contains("mcloud_grid_device_sessions_total{"), "no session ended: " + metrics);
+    }
+
+    @Test
+    public void nothingIsRecordedWithoutTheOption() throws Exception {
+        node(NODE_URL, "emulator-5554");
+        TestSession session = boundSession(request("Android"));
+
+        end(session, SessionTerminationReason.CLIENT_STOPPED_SESSION);
+
+        Assert.assertNull(session.get(GridMetrics.STARTED_AT));
+        String metrics = sessionMetrics();
+        Assert.assertFalse(metrics.contains("{"), "no series: " + metrics);
     }
 
     @Test

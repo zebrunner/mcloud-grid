@@ -43,7 +43,7 @@ public final class ServletStubs {
     }
 
     /**
-     * Response recording the body and the single-argument calls (setStatus, setContentType, ...).
+     * Response recording the body, the single-argument calls (setStatus, setContentType, ...) and the status of sendError.
      */
     static final class Response {
         final StringWriter body = new StringWriter();
@@ -53,7 +53,7 @@ public final class ServletStubs {
             if ("getWriter".equals(method)) {
                 return writer;
             }
-            if (args != null && args.length == 1) {
+            if (args != null && (args.length == 1 || "sendError".equals(method))) {
                 calls.put(method, args[0]);
             }
             return null;

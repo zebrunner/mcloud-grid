@@ -382,6 +382,7 @@ public class MobileGridRegistry extends BaseGridRegistry implements GridRegistry
                 return;
             }
             if (activeTestSessions.remove(session, reason)) {
+                GridMetrics.sessionEnded(session, reason);
                 fireStateChanged();
             }
         } finally {
@@ -436,6 +437,9 @@ public class MobileGridRegistry extends BaseGridRegistry implements GridRegistry
             boolean removed = queue.removeIf(queued -> queued == handler);
             if (removed && !preparingDevice) {
                 logNoDevice(handler.getRequest().getDesiredCapabilities());
+            }
+            if (removed) {
+                GridMetrics.queueTimedOut(handler.getRequest().getDesiredCapabilities());
             }
             return removed;
         } finally {
@@ -599,6 +603,7 @@ public class MobileGridRegistry extends BaseGridRegistry implements GridRegistry
             // the request may be gone meanwhile: timed out, its client disconnected
             if (prepared && slotKept && queue.removeIf(queued -> queued == claim.handler)) {
                 failedClaims.remove(claim.handler);
+                GridMetrics.sessionStarted(claim.session, claim.handler.getRequest().getCreationTime());
                 activeTestSessions.add(claim.session);
                 claim.handler.bindSession(claim.session);
                 bound = true;
@@ -612,6 +617,7 @@ public class MobileGridRegistry extends BaseGridRegistry implements GridRegistry
                     claim.session.getSlot().doFinishRelease();
                 }
                 if (!prepared) {
+                    GridMetrics.preparationFailed(claim.proxy);
                     failedClaims.computeIfAbsent(claim.handler, handler -> new HashMap<>())
                             .put(claim.proxy, Instant.now().plus(FAILED_CLAIM_BACKOFF));
                 }

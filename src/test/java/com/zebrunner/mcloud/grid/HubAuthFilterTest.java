@@ -148,7 +148,12 @@ public class HubAuthFilterTest {
         Assert.assertEquals(send("GET", "/grid/api/hub", null, user(JOHN, false, "john-token")).statusCode(), 403);
         Assert.assertEquals(send("GET", "/grid/admin/MetricsServlet", null, user(JOHN, false, "john-token")).statusCode(), 403);
         Assert.assertEquals(send("GET", "/grid/api/hub", null, user(ADMIN, true, "admin-token")).statusCode(), 200);
-        Assert.assertEquals(send("GET", "/grid/admin/MetricsServlet", null, user(ADMIN, true, "admin-token")).statusCode(), 200);
+        GridMetrics.reset(true);
+        try {
+            Assert.assertEquals(send("GET", "/grid/admin/MetricsServlet", null, user(ADMIN, true, "admin-token")).statusCode(), 200);
+        } finally {
+            GridMetrics.reset(false);
+        }
         Assert.assertEquals(send("GET", "/grid/console", null, user(JOHN, false, "john-token")).statusCode(), 200);
     }
 

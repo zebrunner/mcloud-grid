@@ -851,6 +851,7 @@ public class MobileRemoteProxy extends DefaultRemoteProxy {
                     udid, internalKey, describeExternalSession(session)));
         }
         LOGGER.info(() -> String.format("[%s][%s] Session %s is terminated through the API.", udid, internalKey, describeExternalSession(session)));
+        session.put(GridMetrics.TERMINATED, true);
         getRegistry().terminate(session, SessionTerminationReason.CLIENT_STOPPED_SESSION);
         return status;
     }
