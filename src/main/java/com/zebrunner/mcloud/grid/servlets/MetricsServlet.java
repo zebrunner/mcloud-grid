@@ -42,12 +42,15 @@ public class MetricsServlet extends RegistryBasedServlet {
         // platform -> status -> count
         Map<String, Map<String, Integer>> devices = new TreeMap<>();
         StringBuilder statuses = new StringBuilder();
+        // udid -> {name, platform}: the counters of every device of the grid start at 0
+        Map<String, String[]> registered = new TreeMap<>();
         for (RemoteProxy proxy : getRegistry().getAllProxies()) {
             for (TestSlot slot : proxy.getTestSlots()) {
                 Map<String, Object> device = DevicesServlet.describe(proxy, slot);
                 String platform = String.valueOf(device.get("platformName")).toUpperCase(Locale.ROOT);
                 String status = String.valueOf(device.get("status"));
                 devices.computeIfAbsent(platform, p -> new TreeMap<>()).merge(status, 1, Integer::sum);
+                registered.put(String.valueOf(device.get("udid")), new String[] {String.valueOf(device.get("deviceName")), platform});
                 String node = proxy instanceof MobileRemoteProxy
                         ? ((MobileRemoteProxy) proxy).getNodeLabel()
                         : proxy.getRemoteHost() == null ? "" : proxy.getRemoteHost().getHost();
@@ -75,7 +78,7 @@ public class MetricsServlet extends RegistryBasedServlet {
         metrics.append("mcloud_grid_sessions ").append(getRegistry().getActiveSessions().size()).append('\n');
         GridMetrics.header(metrics, "mcloud_grid_new_session_requests", "gauge", "New session requests waiting for a device.");
         metrics.append("mcloud_grid_new_session_requests ").append(getRegistry().getNewSessionRequestCount()).append('\n');
-        GridMetrics.writeSessions(metrics);
+        GridMetrics.writeSessions(metrics, registered);
         GridMetrics.writeJvm(metrics);
 
         resp.setContentType("text/plain; version=0.0.4");

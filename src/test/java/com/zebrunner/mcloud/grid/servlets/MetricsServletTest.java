@@ -76,6 +76,13 @@ public class MetricsServletTest {
         Assert.assertTrue(metrics.contains("mcloud_grid_device_status{udid=\"a-3\",device=\"Pixel-a-3\",platform=\"ANDROID\","
                 + "node=\"" + GridFixtures.NODE_LABEL + "\",status=\"ignored\"} 1\n"), metrics);
         Assert.assertTrue(metrics.contains("# TYPE mcloud_grid_build_info gauge\nmcloud_grid_build_info{version=\""), metrics);
+        // the counters of a device of the grid start at 0, before its first session
+        Assert.assertTrue(metrics.contains("mcloud_grid_device_sessions_total{udid=\"i-1\",device=\"iPhone-i-1\",platform=\"IOS\","
+                + "outcome=\"completed\"} 0\n"), metrics);
+        Assert.assertTrue(metrics.contains("mcloud_grid_sessions_ended_total{platform=\"IOS\",outcome=\"aborted\",reason=\"timeout\"} 0\n"),
+                metrics);
+        Assert.assertTrue(metrics.contains("mcloud_grid_queue_timeouts_total{platform=\"ANDROID\"} 0\n"), metrics);
+        Assert.assertTrue(metrics.contains("mcloud_grid_queue_wait_seconds_count{platform=\"IOS\"} 0\n"), metrics);
         // the session of the device is not started through the queue of the registry
         Assert.assertTrue(metrics.contains("# TYPE mcloud_grid_sessions gauge\nmcloud_grid_sessions 0\n"), metrics);
         Assert.assertTrue(metrics.contains("mcloud_grid_new_session_requests 0\n"), metrics);
