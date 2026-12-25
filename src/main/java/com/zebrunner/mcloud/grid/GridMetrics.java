@@ -12,7 +12,9 @@ import java.lang.management.MemoryUsage;
 import java.lang.management.OperatingSystemMXBean;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.DoubleAdder;
@@ -45,6 +47,10 @@ public final class GridMetrics {
     private static final ConcurrentMap<String, Histogram> QUEUE_WAIT = new ConcurrentHashMap<>();
     private static final ConcurrentMap<String, Histogram> SESSION_DURATION = new ConcurrentHashMap<>();
     private static final ConcurrentMap<String, LongAdder> QUEUE_TIMEOUTS = new ConcurrentHashMap<>();
+    // "<platform>\n<reason>" -> ended sessions
+    private static final ConcurrentMap<String, LongAdder> REASONS = new ConcurrentHashMap<>();
+    /** the reasons of the end of a session: the ones of Selenium in lower case and "terminated" (TerminateSessionServlet) */
+    static final String[] REASON_LABELS = reasonLabels();
 
     private GridMetrics() {
         //hide
@@ -66,6 +72,7 @@ public final class GridMetrics {
         QUEUE_WAIT.clear();
         SESSION_DURATION.clear();
         QUEUE_TIMEOUTS.clear();
+        REASONS.clear();
     }
 
     /**
@@ -90,7 +97,8 @@ public final class GridMetrics {
         boolean terminated = session.get(TERMINATED) != null;
         String outcome = outcome(reason, terminated);
         Device device = device(session.getSlot().getProxy(), session.getSlot().getCapabilities());
-        device.sessions.computeIfAbsent(outcome + "\n" + reasonLabel(reason, terminated), key -> new LongAdder()).increment();
+        device.sessions.computeIfAbsent(outcome, key -> new LongAdder()).increment();
+        REASONS.computeIfAbsent(device.platform + "\n" + reasonLabel(reason, terminated), key -> new LongAdder()).increment();
         Object startedAt = session.get(STARTED_AT);
         if (startedAt instanceof Long) {
             double seconds = Math.max(0, System.nanoTime() - (Long) startedAt) / 1e9;
@@ -131,6 +139,23 @@ public final class GridMetrics {
         return terminated ? "terminated" : reason.name().toLowerCase(Locale.ROOT);
     }
 
+    private static String[] reasonLabels() {
+        SessionTerminationReason[] reasons = SessionTerminationReason.values();
+        String[] labels = new String[reasons.length + 1];
+        for (int i = 0; i < reasons.length; i++) {
+            labels[i] = reasonLabel(reasons[i], false);
+        }
+        labels[reasons.length] = "terminated";
+        return labels;
+    }
+
+    private static String outcomeOfLabel(String reason) {
+        if ("terminated".equals(reason)) {
+            return ABORTED;
+        }
+        return outcome(SessionTerminationReason.valueOf(reason.toUpperCase(Locale.ROOT)), false);
+    }
+
     /**
      * The platform of the capabilities of a device as the gauges of MetricsServlet name it (ANDROID, IOS, TVOS, ...).
      */
@@ -149,44 +174,71 @@ public final class GridMetrics {
     }
 
     /**
-     * Appends the counters and the histograms of the sessions in the Prometheus text format.
+     * Appends the counters and the histograms of the sessions in the Prometheus text format. Every device of the grid
+     * (udid -> {name, platform}) and every device seen since the start has its counters, 0 before its first event, and
+     * every platform of them its counters and histograms: a series that starts with its first event loses that event in
+     * the increase() of Prometheus.
      */
-    public static void writeSessions(StringBuilder out) {
-        Map<String, Device> devices = new TreeMap<>(DEVICES);
+    public static void writeSessions(StringBuilder out, Map<String, String[]> registered) {
+        Map<String, String[]> devices = new TreeMap<>();
+        registered.forEach((udid, labels) -> devices.put(udid, labels));
+        DEVICES.forEach((udid, device) -> devices.put(udid, new String[] {device.name, device.platform}));
+        Set<String> platforms = new TreeSet<>();
+        devices.values().forEach(labels -> platforms.add(labels[1]));
+        QUEUE_TIMEOUTS.keySet().forEach(platforms::add);
+        QUEUE_WAIT.keySet().forEach(platforms::add);
+
         header(out, "mcloud_grid_device_sessions_total", "counter",
-                "Sessions of a device that ended, by outcome (completed, aborted, not_started) and reason.");
-        devices.forEach((udid, device) -> new TreeMap<>(device.sessions).forEach((key, count) -> {
-            String[] parts = key.split("\n", 2);
-            out.append("mcloud_grid_device_sessions_total{").append(deviceLabels(udid, device))
-                    .append(",outcome=\"").append(parts[0]).append("\",reason=\"").append(parts[1]).append("\"} ")
-                    .append(count.sum()).append('\n');
-        }));
+                "Sessions of a device that ended, by outcome: completed (the client deleted it), aborted (it ended without the client), "
+                        + "not_started (Appium did not start it).");
+        devices.forEach((udid, labels) -> {
+            Device device = DEVICES.get(udid);
+            for (String outcome : new String[] {COMPLETED, ABORTED, NOT_STARTED}) {
+                LongAdder count = device == null ? null : device.sessions.get(outcome);
+                out.append("mcloud_grid_device_sessions_total{").append(deviceLabels(udid, labels)).append(",outcome=\"").append(outcome)
+                        .append("\"} ").append(count == null ? 0 : count.sum()).append('\n');
+            }
+        });
         header(out, "mcloud_grid_device_session_seconds_total", "counter",
                 "Time the ended sessions of a device ran, from the device given to the request to the end, s.");
-        devices.forEach((udid, device) -> {
-            if (!device.sessions.isEmpty()) {
-                out.append("mcloud_grid_device_session_seconds_total{").append(deviceLabels(udid, device)).append("} ")
-                        .append(number(device.seconds.sum())).append('\n');
-            }
+        devices.forEach((udid, labels) -> {
+            Device device = DEVICES.get(udid);
+            out.append("mcloud_grid_device_session_seconds_total{").append(deviceLabels(udid, labels)).append("} ")
+                    .append(number(device == null ? 0 : device.seconds.sum())).append('\n');
         });
         header(out, "mcloud_grid_device_preparation_failures_total", "counter",
                 "Preparations of a device for a request that failed (not ready, not reserved in STF), the request took another device.");
-        devices.forEach((udid, device) -> {
-            if (device.preparationFailures.sum() > 0) {
-                out.append("mcloud_grid_device_preparation_failures_total{").append(deviceLabels(udid, device)).append("} ")
-                        .append(device.preparationFailures.sum()).append('\n');
-            }
+        devices.forEach((udid, labels) -> {
+            Device device = DEVICES.get(udid);
+            out.append("mcloud_grid_device_preparation_failures_total{").append(deviceLabels(udid, labels)).append("} ")
+                    .append(device == null ? 0 : device.preparationFailures.sum()).append('\n');
         });
+        header(out, "mcloud_grid_sessions_ended_total", "counter",
+                "Sessions that ended, by platform, outcome and reason (the one of Selenium in lower case, terminated through the API).");
+        for (String platform : platforms) {
+            for (String reason : REASON_LABELS) {
+                LongAdder count = REASONS.get(platform + "\n" + reason);
+                out.append("mcloud_grid_sessions_ended_total{platform=\"").append(escape(platform)).append("\",outcome=\"")
+                        .append(outcomeOfLabel(reason)).append("\",reason=\"").append(reason).append("\"} ")
+                        .append(count == null ? 0 : count.sum()).append('\n');
+            }
+        }
         header(out, "mcloud_grid_queue_timeouts_total", "counter",
                 "New session requests that left the queue without a device (timed out or the client is gone), by the requested platform.");
-        new TreeMap<>(QUEUE_TIMEOUTS).forEach((platform, count) ->
-                out.append("mcloud_grid_queue_timeouts_total{platform=\"").append(escape(platform)).append("\"} ")
-                        .append(count.sum()).append('\n'));
+        for (String platform : platforms) {
+            LongAdder count = QUEUE_TIMEOUTS.get(platform);
+            out.append("mcloud_grid_queue_timeouts_total{platform=\"").append(escape(platform)).append("\"} ")
+                    .append(count == null ? 0 : count.sum()).append('\n');
+        }
         header(out, "mcloud_grid_queue_wait_seconds", "histogram", "Time a new session request waited in the queue for its device, s.");
-        new TreeMap<>(QUEUE_WAIT).forEach((platform, histogram) -> histogram.write(out, "mcloud_grid_queue_wait_seconds", platform));
+        for (String platform : platforms) {
+            QUEUE_WAIT.getOrDefault(platform, new Histogram(QUEUE_WAIT_BUCKETS)).write(out, "mcloud_grid_queue_wait_seconds", platform);
+        }
         header(out, "mcloud_grid_session_duration_seconds", "histogram", "Time the ended sessions ran, s.");
-        new TreeMap<>(SESSION_DURATION).forEach((platform, histogram) ->
-                histogram.write(out, "mcloud_grid_session_duration_seconds", platform));
+        for (String platform : platforms) {
+            SESSION_DURATION.getOrDefault(platform, new Histogram(SESSION_DURATION_BUCKETS))
+                    .write(out, "mcloud_grid_session_duration_seconds", platform);
+        }
     }
 
     /**
@@ -238,8 +290,8 @@ public final class GridMetrics {
         return label.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n");
     }
 
-    private static String deviceLabels(String udid, Device device) {
-        return "udid=\"" + escape(udid) + "\",device=\"" + escape(device.name) + "\",platform=\"" + escape(device.platform) + "\"";
+    private static String deviceLabels(String udid, String[] labels) {
+        return "udid=\"" + escape(udid) + "\",device=\"" + escape(labels[0]) + "\",platform=\"" + escape(labels[1]) + "\"";
     }
 
     /**
@@ -252,7 +304,7 @@ public final class GridMetrics {
     private static final class Device {
         private volatile String name;
         private volatile String platform;
-        // "<outcome>\n<reason>" -> sessions
+        // outcome -> sessions
         private final ConcurrentMap<String, LongAdder> sessions = new ConcurrentHashMap<>();
         private final DoubleAdder seconds = new DoubleAdder();
         private final LongAdder preparationFailures = new LongAdder();

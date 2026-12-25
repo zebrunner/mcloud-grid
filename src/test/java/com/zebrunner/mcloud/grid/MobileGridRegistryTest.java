@@ -439,7 +439,7 @@ public class MobileGridRegistryTest {
 
     private static String sessionMetrics() {
         StringBuilder out = new StringBuilder();
-        GridMetrics.writeSessions(out);
+        GridMetrics.writeSessions(out, Map.of());
         return out.toString();
     }
 
@@ -466,11 +466,15 @@ public class MobileGridRegistryTest {
 
         String metrics = sessionMetrics();
         String device = "udid=\"emulator-5554\",device=\"Pixel-emulator-5554\",platform=\"ANDROID\"";
-        Assert.assertTrue(metrics.contains("mcloud_grid_device_sessions_total{" + device
-                + ",outcome=\"aborted\",reason=\"terminated\"} 1\n"
-                + "mcloud_grid_device_sessions_total{" + device + ",outcome=\"aborted\",reason=\"timeout\"} 1\n"
-                + "mcloud_grid_device_sessions_total{" + device + ",outcome=\"completed\",reason=\"client_stopped_session\"} 2\n"
-                + "mcloud_grid_device_sessions_total{" + device + ",outcome=\"not_started\",reason=\"creationfailed\"} 1\n"), metrics);
+        Assert.assertTrue(metrics.contains("mcloud_grid_device_sessions_total{" + device + ",outcome=\"completed\"} 2\n"
+                + "mcloud_grid_device_sessions_total{" + device + ",outcome=\"aborted\"} 2\n"
+                + "mcloud_grid_device_sessions_total{" + device + ",outcome=\"not_started\"} 1\n"), metrics);
+        String ended = "mcloud_grid_sessions_ended_total{platform=\"ANDROID\",";
+        Assert.assertTrue(metrics.contains(ended + "outcome=\"aborted\",reason=\"timeout\"} 1\n"), metrics);
+        Assert.assertTrue(metrics.contains(ended + "outcome=\"completed\",reason=\"client_stopped_session\"} 2\n"), metrics);
+        Assert.assertTrue(metrics.contains(ended + "outcome=\"not_started\",reason=\"creationfailed\"} 1\n"), metrics);
+        Assert.assertTrue(metrics.contains(ended + "outcome=\"aborted\",reason=\"terminated\"} 1\n"), metrics);
+        Assert.assertTrue(metrics.contains(ended + "outcome=\"aborted\",reason=\"client_gone\"} 0\n"), "every reason from 0: " + metrics);
         Assert.assertTrue(metrics.contains("mcloud_grid_device_session_seconds_total{" + device + "} "), metrics);
         Assert.assertTrue(metrics.contains("mcloud_grid_queue_wait_seconds_count{platform=\"ANDROID\"} 5\n"), metrics);
         Assert.assertTrue(metrics.contains("mcloud_grid_session_duration_seconds_bucket{platform=\"ANDROID\",le=\"+Inf\"} 5\n"), metrics);
@@ -490,7 +494,8 @@ public class MobileGridRegistryTest {
         Assert.assertTrue(metrics.contains("mcloud_grid_device_preparation_failures_total{udid=\"emulator-5554\","
                 + "device=\"Pixel-emulator-5554\",platform=\"ANDROID\"} 1\n"), metrics);
         Assert.assertTrue(metrics.contains("mcloud_grid_queue_timeouts_total{platform=\"ANDROID\"} 1\n"), metrics);
-        Assert.assertFalse(metrics.contains("mcloud_grid_device_sessions_total{"), "no session ended: " + metrics);
+        Assert.assertTrue(metrics.contains("mcloud_grid_device_sessions_total{udid=\"emulator-5554\",device=\"Pixel-emulator-5554\","
+                + "platform=\"ANDROID\",outcome=\"completed\"} 0\n"), "no session ended: " + metrics);
     }
 
     @Test
