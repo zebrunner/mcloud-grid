@@ -1,6 +1,13 @@
 #!/bin/bash
 # Prints config.json of the hub; entrypoint.sh validates the variables first.
 
+# MetricsServlet only with the metrics on (README.md#metrics)
+metrics=""
+if [[ "$METRICS_ENABLED" == "true" ]]; then
+  metrics='
+    "com.zebrunner.mcloud.grid.servlets.MetricsServlet",'
+fi
+
 cat << _EOF
 {
   "host": null,
@@ -18,8 +25,7 @@ cat << _EOF
   "registry": "com.zebrunner.mcloud.grid.MobileGridRegistry",
   "servlets": [
     "com.zebrunner.mcloud.grid.servlets.AllSessionsServlet",
-    "com.zebrunner.mcloud.grid.servlets.DevicesServlet",
-    "com.zebrunner.mcloud.grid.servlets.MetricsServlet",
+    "com.zebrunner.mcloud.grid.servlets.DevicesServlet",${metrics}
     "com.zebrunner.mcloud.grid.servlets.PlaywrightServlet",
     "com.zebrunner.mcloud.grid.servlets.TerminateSessionServlet"
   ],

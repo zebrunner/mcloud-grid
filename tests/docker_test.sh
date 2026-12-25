@@ -144,13 +144,14 @@ logs="$(cat "$WORK/invalid-secret.log")"
 check_contains "a short GRID_AUTH_SECRET is logged by its length" "GRID_AUTH_SECRET has 12 characters or whitespace" "$logs"
 check_not_contains "the secret is not logged" "short-secret" "$logs"
 docker rm -f "$INVALID_CONTAINER" > /dev/null 2>&1
-docker run --name "$INVALID_CONTAINER" --env NODE_HUB_TOKEN_SECRET=short-hub-secret --env NODE_LEGACY_REGISTRATION=no "$IMAGE" \
-  > "$WORK/invalid-node.log" 2>&1
+docker run --name "$INVALID_CONTAINER" --env NODE_HUB_TOKEN_SECRET=short-hub-secret --env NODE_LEGACY_REGISTRATION=no \
+  --env METRICS_ENABLED=yes "$IMAGE" > "$WORK/invalid-node.log" 2>&1
 check "a short NODE_HUB_TOKEN_SECRET exits with 0" "0" "$?"
 logs="$(cat "$WORK/invalid-node.log")"
 check_contains "a short NODE_HUB_TOKEN_SECRET is logged by its length" "NODE_HUB_TOKEN_SECRET has 16 characters or whitespace" "$logs"
 check_not_contains "the secret of the hub tokens is not logged" "short-hub-secret" "$logs"
 check_contains "an invalid NODE_LEGACY_REGISTRATION is logged" "NODE_LEGACY_REGISTRATION 'no' is not true or false." "$logs"
+check_contains "an invalid METRICS_ENABLED is logged" "METRICS_ENABLED 'yes' is not true or false." "$logs"
 docker rm -f "$INVALID_CONTAINER" > /dev/null 2>&1
 
 section "authentication of the users"
@@ -188,6 +189,8 @@ check "the hub is up without STF_URL" "200" "$(wait_hub "$NO_STF_CONTAINER")"
 logs="$(docker logs "$NO_STF_CONTAINER" 2>&1)"
 check_contains "the missing STF is logged" \
   '"level":"SEVERE","logger":"com.zebrunner.mcloud.grid.MobileGridRegistry"' "$(grep 'STF_URL and STF_TOKEN are not set' <<< "$logs")"
+check "the metrics are off by default" "404" \
+  "$(docker exec "$NO_STF_CONTAINER" curl -s -o /dev/null -w '%{http_code}' http://localhost:4444/grid/admin/MetricsServlet)"
 
 if start_fake_stf; then
   pass "the fake STF starts"
@@ -219,6 +222,7 @@ docker run --detach --name "$CONTAINER" \
   --env JAVA_HEAP_OPTS="-Xms64m -Xmx512m" \
   --env JAVA_OPTS="-Dmcloud.test=true" \
   --env SE_OPTS="-debug" \
+  --env METRICS_ENABLED=true \
   "$IMAGE" > /dev/null
 
 check "hub status responds" "200" "$(wait_hub "$CONTAINER")"
@@ -237,8 +241,10 @@ for servlet in DevicesServlet AllSessionsServlet; do
   check "${servlet} is registered" '{"value":[]}' \
     "$(docker exec "$CONTAINER" curl -s "http://localhost:4444/grid/admin/${servlet}")"
 done
-check_contains "MetricsServlet is registered" "mcloud_grid_new_session_requests 0" \
-  "$(docker exec "$CONTAINER" curl -s http://localhost:4444/grid/admin/MetricsServlet)"
+metrics="$(docker exec "$CONTAINER" curl -s http://localhost:4444/grid/admin/MetricsServlet)"
+check_contains "MetricsServlet is registered with METRICS_ENABLED" "mcloud_grid_new_session_requests 0" "$metrics"
+check_contains "the metrics have the JVM of the hub" "# TYPE jvm_memory_bytes_used gauge" "$metrics"
+check_contains "the metrics have the CPU of the hub (jdk.management of the runtime)" "process_cpu_seconds_total " "$metrics"
 check "TerminateSessionServlet is registered (no running session)" "404" \
   "$(docker exec "$CONTAINER" curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Authorization: Bearer key' \
     'http://localhost:4444/grid/admin/TerminateSessionServlet?udid=x')"

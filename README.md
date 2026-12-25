@@ -66,10 +66,11 @@ The hub runs as an unprivileged user and stops gracefully on `docker stop`. `STF
 | `MAX_NEW_COMMAND_TIMEOUT` | | Upper limit of `appium:newCommandTimeout`, s; bigger and disabled (`0`) values are limited (no limit when not set or `0`) |
 | `PLAYWRIGHT_ENABLED` | `false` | Run the Playwright sessions: the option of the farm, see [Playwright](#playwright) |
 | `PLAYWRIGHT_IDLE_TIMEOUT` | `120` | A side of a Playwright WebSocket that answers no ping for it is closed with the other side, s; see [Playwright](#playwright) |
+| `METRICS_ENABLED` | `false` | The Prometheus metrics of the grid: the option of the farm, see [Metrics](#metrics) |
 | `UNHEALTHY_HUB_TIMEOUT` | `300` | A hub whose health has failed for it is stopped and the container exits with `2`, so its restart policy starts it again, s; `0` = never, see [Exit codes and health](#exit-codes-and-health) |
 | `MCLOUD_LOG_LEVEL` | `INFO` | Log level of the grid code, `FINE` for details; Selenium logs stay as they are. It is set when the hub starts, with the `[CONFIGURATION]` log of the settings, before the first node registers |
 
-The variables of the hub config (`GRID_*`), `NODE_LEGACY_REGISTRATION`, `NODE_HUB_TOKEN_SECRET` and `UNHEALTHY_HUB_TIMEOUT` are validated before the hub starts, see [Exit codes and health](#exit-codes-and-health): the numbers are whole numbers (`GRID_NEW_SESSION_WAIT_TIMEOUT` and `GRID_JETTY_MAX_THREADS` at least `-1`, `GRID_TIMEOUT`, `GRID_BROWSER_TIMEOUT` and `UNHEALTHY_HUB_TIMEOUT` at least `0`, `GRID_CLEAN_UP_CYCLE` at least `1`), the booleans `true` or `false`.
+The variables of the hub config (`GRID_*`), `NODE_LEGACY_REGISTRATION`, `METRICS_ENABLED`, `NODE_HUB_TOKEN_SECRET` and `UNHEALTHY_HUB_TIMEOUT` are validated before the hub starts, see [Exit codes and health](#exit-codes-and-health): the numbers are whole numbers (`GRID_NEW_SESSION_WAIT_TIMEOUT` and `GRID_JETTY_MAX_THREADS` at least `-1`, `GRID_TIMEOUT`, `GRID_BROWSER_TIMEOUT` and `UNHEALTHY_HUB_TIMEOUT` at least `0`, `GRID_CLEAN_UP_CYCLE` at least `1`), the booleans `true` or `false`.
 
 ### STF and device health
 
@@ -188,6 +189,29 @@ A Playwright session is an Appium session of the `Playwright` automation of [zeb
 - While a WebSocket of the session is open the session does not time out: the client sends no WebDriver commands then. Playwright sends no pings, the hub pings both sides every 30 s; a side that answers nothing for `PLAYWRIGHT_IDLE_TIMEOUT` (a client that is gone without a close) is closed with the other one.
 - When the last WebSocket of a session is closed the inactivity of the session counts from then: a session the client did not delete (`DELETE /wd/hub/session/<id>`) is released after `GRID_TIMEOUT` as any session without commands.
 
+### Metrics
+
+The Prometheus metrics of the grid are an option of the farm, off by default: `METRICS_ENABLED=true` maps `/grid/admin/MetricsServlet` (an admin of STF with the [authentication of the users](#authentication-of-the-users); `/mcloud/grid/admin/MetricsServlet` and the metrics token of [MCloud](https://github.com/zebrunner/mcloud)). Without it the servlet is not in the hub config (`404`) and the hub records nothing. With it an event of a session costs a few increments in memory; the gauges and the JVM are read when the servlet is asked, so a hub nobody scrapes does no work for them. The counters start at `0` with the hub.
+
+| Metric | Type | Labels | What |
+| --- | --- | --- | --- |
+| `mcloud_grid_build_info` | gauge | `version` | `1`, the version of the image (`IMAGE_VERSION`) |
+| `mcloud_grid_devices` | gauge | `platform`, `status` | The devices by platform and status: `free`, `busy`, `ignored`, `down` |
+| `mcloud_grid_device_status` | gauge | `udid`, `device`, `platform`, `node`, `status` | `1` for every device with its status; `node` is the label of the node token of its node |
+| `mcloud_grid_sessions` | gauge | | The running sessions |
+| `mcloud_grid_new_session_requests` | gauge | | The requests in the queue |
+| `mcloud_grid_device_sessions_total` | counter | `udid`, `device`, `platform`, `outcome`, `reason` | The ended sessions of a device by `outcome`: `completed` (the client deleted it), `aborted` (it ended without the client: `timeout`, `browser_timeout`, `orphan`, `client_gone`, `so_timeout`, `forwarding_to_node_failed`, `proxy_reregistration`, `terminated` through `TerminateSessionServlet`), `not_started` (`creationfailed`: Appium did not start the session); `reason` is the one of Selenium in lower case |
+| `mcloud_grid_device_session_seconds_total` | counter | `udid`, `device`, `platform` | The time the ended sessions of a device ran, from the device given to the request to the end, s |
+| `mcloud_grid_device_preparation_failures_total` | counter | `udid`, `device`, `platform` | The failed preparations of a device for a request (the Appium status check, the reservation in STF), see [Matching](#matching): the request took another device |
+| `mcloud_grid_queue_timeouts_total` | counter | `platform` | The requests that left the queue without a device (`GRID_NEW_SESSION_WAIT_TIMEOUT`, or the client is gone), by the requested platform (`ANY` without a known one) |
+| `mcloud_grid_queue_wait_seconds` | histogram | `platform` | The wait of a request in the queue for its device, s: buckets 1, 5, 15, 30, 60, 120, 300, 600 |
+| `mcloud_grid_session_duration_seconds` | histogram | `platform` | The time the ended sessions ran, s: buckets 10, 30, 60, 120, 300, 600, 1200, 1800, 3600, 7200 |
+| `process_cpu_seconds_total`, `process_open_fds`, `process_start_time_seconds` | | | The process of the hub |
+| `jvm_memory_bytes_used`, `jvm_memory_bytes_committed`, `jvm_memory_bytes_max` | gauge | `area` | The heap and the non-heap memory of the JVM |
+| `jvm_threads_current`, `jvm_gc_collection_seconds` | | `gc` | The threads and the garbage collections of the JVM |
+
+A device keeps its counters by its udid while the hub runs, also when its node is lost; `device` and `platform` are the last ones it registered with. `platform` of `mcloud_grid_queue_timeouts_total` is never a value of a client: a requested platform the hub does not know is `ANY`.
+
 ## Endpoints
 
 | Endpoint | Content |
@@ -196,7 +220,7 @@ A Playwright session is an Appium session of the `Playwright` automation of [zeb
 | `/grid/admin/DevicesServlet` | Devices as JSON: platform, type, node, status `free`/`busy`/`ignored`/`down`, why and until when a device is ignored, its session (Appium session id, start, inactivity, last command) |
 | `/grid/admin/AllSessionsServlet` | Active sessions as JSON with the requested capabilities and the device; secrets are masked as `*****`: `zebrunner:STF_TOKEN`, `remoteURL` of `zebrunner:slotCapabilities` (the remote ADB address), capabilities named like a token, password, secret, key or credential, and the user info and such query parameters of URLs (e.g. `appium:app`) |
 | `/grid/admin/PlaywrightServlet/<session id>` | The WebSocket of a Playwright session, see [Playwright](#playwright) |
-| `/grid/admin/MetricsServlet` | Prometheus metrics: `mcloud_grid_devices{platform,status}`, `mcloud_grid_sessions`, `mcloud_grid_new_session_requests` (the queue) |
+| `/grid/admin/MetricsServlet` | The Prometheus metrics of the grid with `METRICS_ENABLED=true` (`404` without it), see [Metrics](#metrics) |
 | `POST /grid/admin/TerminateSessionServlet?udid=<udid>` or `?sessionId=<id>` | Terminates the session of a device and releases it in STF, see below |
 | `/wd/hub/status`, `/status` | Hub status: `ready` while a node that is not down (the status polling of the hub, see [Matching](#matching)) has a free device; it asks no node |
 | `/grid/api/health` | The health of the hub, the healthcheck of the image: `200` `{"healthy": true}`, or `503` with the reason, see [Exit codes and health](#exit-codes-and-health) |
