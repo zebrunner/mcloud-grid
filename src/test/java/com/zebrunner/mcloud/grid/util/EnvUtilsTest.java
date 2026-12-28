@@ -33,6 +33,14 @@ public class EnvUtilsTest {
     }
 
     @Test
+    public void intOutOfItsRangeIsDefault() {
+        Assert.assertEquals(EnvUtils.getInt("PERCENT", 50, 0, 100, Map.of("PERCENT", " 100 ")::get), 100);
+        Assert.assertEquals(EnvUtils.getInt("PERCENT", 50, 0, 100, Map.of("PERCENT", "101")::get), 50);
+        Assert.assertEquals(EnvUtils.getInt("PERCENT", 50, 0, 100, Map.of("PERCENT", "-1")::get), 50);
+        Assert.assertEquals(EnvUtils.getInt("PERCENT", 50, 0, 100, Map.of("PERCENT", "half")::get), 50);
+    }
+
+    @Test
     public void invalidValueIsDefault() {
         // used to fail the class initialization of the proxy with NumberFormatException
         Assert.assertEquals(read(Map.of("TIMEOUT", "10m")), DEFAULT);
