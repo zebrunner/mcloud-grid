@@ -2,7 +2,8 @@
 FROM public.ecr.aws/docker/library/maven:3.9.16-eclipse-temurin-11 AS builder
 
 WORKDIR /src
-# dependencies are cached in their own layer while the sources change
+# dependencies are cached in their own layer while the sources change; .mvn/maven.config retries Maven Central on 429
+COPY .mvn ./.mvn
 COPY pom.xml .
 RUN mvn -B -ntp dependency:go-offline
 COPY src ./src
@@ -53,6 +54,12 @@ ENV \
     STF_DEVICE_UNAUTHORIZED_IGNORE_TIMEOUT=600 \
     STF_DEVICE_UNHEALTHY_IGNORE_TIMEOUT=60 \
     STF_DEVICE_MANUALLY_RESERVED_TIMEOUT=180 \
+    # Failed session starts (README.md#failed-session-starts): the limit and the percent are whole numbers, 0 = off
+    FAILED_SESSION_START_LIMIT=3 \
+    FAILED_SESSION_IGNORE_TIMEOUT=60 \
+    FAILED_SESSION_IGNORE_MAX=900 \
+    FAILED_SESSION_IGNORE_MAX_PERCENT=50 \
+    FAILED_SESSION_REQUEST_DEVICES=2 \
     # Node registration (README.md#node-registration): the networks are comma separated, empty = any
     CHECK_NODE_REACHABILITY=true \
     NODE_REACHABILITY_TIMEOUT=2 \
@@ -66,6 +73,8 @@ ENV \
     # Playwright sessions (README.md#playwright), an option of the farm
     PLAYWRIGHT_ENABLED=false \
     PLAYWRIGHT_IDLE_TIMEOUT=120 \
+    # Prometheus metrics of the grid (README.md#metrics), an option of the farm, true or false
+    METRICS_ENABLED=false \
     # Log level of the grid code (com.zebrunner)
     MCLOUD_LOG_LEVEL=INFO \
     # A hub unhealthy for it is stopped, the container exits with 2 (README.md#exit-codes-and-health), s; 0 = never

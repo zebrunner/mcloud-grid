@@ -43,8 +43,22 @@ public final class IgnoredDevices {
         }
     }
 
-    public static void ignore(String udid, Duration duration, String reason) {
-        DEVICES.put(udid, new Entry(Instant.now().plus(duration), reason));
+    /**
+     * @return the entry of the device, for {@link #release(String, Entry)}
+     */
+    public static Entry ignore(String udid, Duration duration, String reason) {
+        Entry entry = new Entry(Instant.now().plus(duration), reason);
+        DEVICES.put(udid, entry);
+        return entry;
+    }
+
+    /**
+     * Ends the ignoring of the device, unless it is ignored for another reason meanwhile.
+     *
+     * @return true if the entry was the active one of the device
+     */
+    public static boolean release(String udid, Entry entry) {
+        return DEVICES.remove(udid, entry);
     }
 
     /**

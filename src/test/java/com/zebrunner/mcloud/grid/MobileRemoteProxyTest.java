@@ -1,16 +1,32 @@
 package com.zebrunner.mcloud.grid;
 
+import com.github.tomakehurst.wiremock.WireMockServer;
 import org.openqa.grid.common.exception.GridException;
+import org.openqa.grid.internal.ExternalSessionKey;
 import org.openqa.grid.internal.GridRegistry;
 import org.openqa.grid.internal.TestSession;
+import org.openqa.grid.web.servlet.handler.RequestType;
+import org.openqa.grid.web.servlet.handler.SeleniumBasedRequest;
+import org.openqa.selenium.remote.http.HttpMethod;
+import org.openqa.selenium.remote.http.HttpRequest;
 import org.testng.Assert;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
 
+import javax.servlet.http.HttpServletRequest;
+import javax.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.lang.reflect.Proxy;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
+
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.post;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
+import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 
 /**
  * Core proxy behavior tests for node registration and session matching.
@@ -183,5 +199,70 @@ public class MobileRemoteProxyTest {
         Assert.assertNull(MobileRemoteProxy.newCommandTimeoutLimit(Duration.ZERO));
         Assert.assertNull(MobileRemoteProxy.newCommandTimeoutLimit(null));
         Assert.assertEquals(MobileRemoteProxy.newCommandTimeoutLimit(Duration.ofSeconds(300)), Duration.ofSeconds(300));
+    }
+
+    /**
+     * Forwards the new session request of a session of the device as TestSession.forward does: beforeCommand, then the
+     * request through the client of the proxy, unless the request does not reach the node.
+     */
+    private static TestSession startSession(MobileRemoteProxy proxy, String nodeUrl, boolean reachesTheNode) throws IOException {
+        TestSession session = proxy.getNewSession(request("iOS"));
+        HttpServletRequest servletRequest = (HttpServletRequest) Proxy.newProxyInstance(MobileRemoteProxyTest.class.getClassLoader(),
+                new Class<?>[] {HttpServletRequest.class}, (stub, method, args) -> null);
+        SeleniumBasedRequest request = new SeleniumBasedRequest(servletRequest, null, RequestType.START_SESSION, request("iOS")) {
+            @Override
+            public RequestType extractRequestType() {
+                return RequestType.START_SESSION;
+            }
+
+            @Override
+            public ExternalSessionKey extractSession() {
+                return null;
+            }
+
+            @Override
+            public Map<String, Object> extractDesiredCapability() {
+                return request("iOS");
+            }
+        };
+        HttpServletResponse response = (HttpServletResponse) Proxy.newProxyInstance(MobileRemoteProxyTest.class.getClassLoader(),
+                new Class<?>[] {HttpServletResponse.class}, (stub, method, args) -> null);
+        proxy.beforeCommand(session, request, response);
+        if (reachesTheNode) {
+            proxy.getHttpClient(proxy.getRemoteHost(), 5, 5).execute(new HttpRequest(HttpMethod.POST, nodeUrl + "/wd/hub/session"));
+        }
+        return session;
+    }
+
+    @Test
+    public void errorOfTheNodeToTheNewSessionRequestIsAFailedStartButNoAnswerOrATimeoutIsNot() throws Exception {
+        FailedStarts starts = new FailedStarts(Instant::now, 3, Duration.ofSeconds(60), Duration.ofSeconds(900), 50, 2);
+        MobileRemoteProxy.useFailedStarts(starts);
+        WireMockServer node = new WireMockServer(options().dynamicPort());
+        node.start();
+        node.stubFor(post(urlPathMatching(".*/session")).willReturn(aResponse().withStatus(500).withHeader("Content-Type", "application/json")
+                .withBody("{\"value\":{\"error\":\"session not created\",\"message\":\"Failed to install the app\"}}")));
+        try {
+            MobileRemoteProxy proxy = GridFixtures.proxy(registry, node.baseUrl(), GridFixtures.iosNodeCaps(UDID));
+
+            TestSession failed = startSession(proxy, node.baseUrl(), true);
+            proxy.afterSession(failed);
+            failed.getSlot().doFinishRelease();
+            Assert.assertEquals(starts.streak(UDID), 1);
+
+            // the client is gone before the node answered
+            TestSession gone = startSession(proxy, node.baseUrl(), false);
+            proxy.afterSession(gone);
+            gone.getSlot().doFinishRelease();
+            // the session timed out before its start: it ignores the device for INACTIVITY_RELEASE_TIMEOUT
+            TestSession timedOut = startSession(proxy, node.baseUrl(), true);
+            proxy.beforeRelease(timedOut);
+            proxy.afterSession(timedOut);
+
+            Assert.assertEquals(starts.streak(UDID), 1);
+        } finally {
+            node.stop();
+            MobileRemoteProxy.useFailedStarts(FailedStarts.fromEnv());
+        }
     }
 }

@@ -16,15 +16,15 @@ Enhanced Selenium/Appium Grid for automating Android and iOS devices including T
 ## Build
 
 ```bash
-make build VERSION=3.2   # public.ecr.aws/zebrunner/mcloud-grid:3.2 in the local docker
-make push VERSION=3.2    # built by docker buildx and pushed: docker login public.ecr.aws first
+make build VERSION=<version>   # public.ecr.aws/zebrunner/mcloud-grid:<version> in the local docker
+make push VERSION=<version>    # built by docker buildx and pushed: docker login public.ecr.aws first
 ```
 
 `make build` builds the image for the platform of this machine, `make push` builds `linux/amd64` and `linux/arm64` (`PLATFORMS`) with `docker buildx` and pushes them as one multi-platform image. `IMAGE_REPO` sets another repository (e.g. `IMAGE_REPO=registry.example.com/mcloud-grid`), `VERSION` is the tag and the `org.opencontainers.image.version` label (`dev` by default, required by `push`). `make push` uses the buildx builder `mcloud` (docker-container driver), which it creates once; another platform than the one of the machine needs QEMU (`docker run --privileged --rm tonistiigi/binfmt --install all`).
 
 The image build compiles and packages the hub; tests and linters run separately (see [Development](#development)).
 
-The file `VERSION` is the release in work (bumped by hand after a release, CONVENTIONS.md#versions), and the version of `pom.xml` with it (`PomVersionTest` checks it). The `publish` job of CI pushes the image of every merge into `develop` after all the checks passed: `public.ecr.aws/zebrunner/mcloud-grid:<VERSION>-develop-latest`, the newest commit of `develop` and the only image of `develop` kept (its label `org.opencontainers.image.version` is `<VERSION>-develop-<sha>`, 7 characters of the commit; the earlier ones are deleted). Each platform is built on a runner of its own (arm64 on an arm64 runner) and pushed by digest, with the cache of GitHub Actions (`PUSH_OUTPUT` and `PUSH_CACHE` of `make push`), then the job merges them into the image. A release is the tag `<VERSION>` of a merge of `develop` into `main` (CONVENTIONS.md#versions): its CI pushes `public.ecr.aws/zebrunner/mcloud-grid:<VERSION>` and creates the GitHub release.
+The version is the tag of git of a release, no file keeps it (CONVENTIONS.md#versions): the version of `pom.xml` is always `dev`, the image takes its version from the build (`VERSION`). The `publish` job of CI pushes the image of every merge into `develop` after all the checks passed: `public.ecr.aws/zebrunner/mcloud-grid:develop-latest`, the newest commit of `develop` and the only image of `develop` kept (its label `org.opencontainers.image.version` is `develop-<sha>`, 7 characters of the commit; the earlier ones are deleted). Each platform is built on a runner of its own (arm64 on an arm64 runner) and pushed by digest, with the cache of GitHub Actions (`PUSH_OUTPUT` and `PUSH_CACHE` of `make push`), then the job merges them into the image. A release is `make release VERSION=<version>` ([the releases](https://github.com/zebrunner/mcloud-conventions/blob/main/README.md#the-releases) of mcloud-conventions): it opens the pull request of `develop` into `main`, a maintainer merges it after its CI and tags the merge commit `<version>`; CI of the tag pushes `public.ecr.aws/zebrunner/mcloud-grid:<version>` and creates the GitHub release.
 
 ## Run
 
@@ -35,7 +35,7 @@ docker run -d -p 4444:4444 -e GRID_NEW_SESSION_WAIT_TIMEOUT=240000 \
   --name mcloud-grid public.ecr.aws/zebrunner/mcloud-grid:<tag>
 ```
 
-`<tag>` is a release (e.g. `3.1.6`) or a build of `develop` (`<VERSION>-develop-latest`, e.g. `3.2-develop-latest`), see [Build](#build); the image has no `latest` tag.
+`<tag>` is a release (`<version>`, see [the releases](https://github.com/zebrunner/mcloud-grid/releases)) or the build of `develop` (`develop-latest`), see [Build](#build); the image has no `latest` tag.
 
 The hub runs as an unprivileged user and stops gracefully on `docker stop`. `STF_URL` and `STF_TOKEN` (the access token of an STF admin) are required: the nodes register with their node tokens, which the hub verifies with STF (see [Node registration](#node-registration)); without them the hub starts, logs `STF_URL and STF_TOKEN are not set` (`SEVERE`) and refuses every node, as on the first start of MCloud before an admin of STF has an access token. The first log line is the banner of the image with its version (`IMAGE_VERSION`, the `VERSION` of the build).
 
@@ -66,10 +66,11 @@ The hub runs as an unprivileged user and stops gracefully on `docker stop`. `STF
 | `MAX_NEW_COMMAND_TIMEOUT` | | Upper limit of `appium:newCommandTimeout`, s; bigger and disabled (`0`) values are limited (no limit when not set or `0`) |
 | `PLAYWRIGHT_ENABLED` | `false` | Run the Playwright sessions: the option of the farm, see [Playwright](#playwright) |
 | `PLAYWRIGHT_IDLE_TIMEOUT` | `120` | A side of a Playwright WebSocket that answers no ping for it is closed with the other side, s; see [Playwright](#playwright) |
+| `METRICS_ENABLED` | `false` | The Prometheus metrics of the grid: the option of the farm, see [Metrics](#metrics) |
 | `UNHEALTHY_HUB_TIMEOUT` | `300` | A hub whose health has failed for it is stopped and the container exits with `2`, so its restart policy starts it again, s; `0` = never, see [Exit codes and health](#exit-codes-and-health) |
 | `MCLOUD_LOG_LEVEL` | `INFO` | Log level of the grid code, `FINE` for details; Selenium logs stay as they are. It is set when the hub starts, with the `[CONFIGURATION]` log of the settings, before the first node registers |
 
-The variables of the hub config (`GRID_*`), `NODE_LEGACY_REGISTRATION`, `NODE_HUB_TOKEN_SECRET` and `UNHEALTHY_HUB_TIMEOUT` are validated before the hub starts, see [Exit codes and health](#exit-codes-and-health): the numbers are whole numbers (`GRID_NEW_SESSION_WAIT_TIMEOUT` and `GRID_JETTY_MAX_THREADS` at least `-1`, `GRID_TIMEOUT`, `GRID_BROWSER_TIMEOUT` and `UNHEALTHY_HUB_TIMEOUT` at least `0`, `GRID_CLEAN_UP_CYCLE` at least `1`), the booleans `true` or `false`.
+The variables of the hub config (`GRID_*`), `NODE_LEGACY_REGISTRATION`, `METRICS_ENABLED`, `NODE_HUB_TOKEN_SECRET` and `UNHEALTHY_HUB_TIMEOUT` are validated before the hub starts, see [Exit codes and health](#exit-codes-and-health): the numbers are whole numbers (`GRID_NEW_SESSION_WAIT_TIMEOUT` and `GRID_JETTY_MAX_THREADS` at least `-1`, `GRID_TIMEOUT`, `GRID_BROWSER_TIMEOUT` and `UNHEALTHY_HUB_TIMEOUT` at least `0`, `GRID_CLEAN_UP_CYCLE` at least `1`), the booleans `true` or `false`.
 
 ### STF and device health
 
@@ -89,10 +90,25 @@ The variables of the hub config (`GRID_*`), `NODE_LEGACY_REGISTRATION`, `NODE_HU
 | `STF_DEVICE_UNAUTHORIZED_IGNORE_TIMEOUT` | `600` | A device unauthorized in STF is skipped for, s |
 | `STF_DEVICE_UNHEALTHY_IGNORE_TIMEOUT` | `60` | An unhealthy or not ready device, or a present and ready one with a low battery in STF, is skipped for, s |
 | `STF_DEVICE_MANUALLY_RESERVED_TIMEOUT` | `180` | A device reserved in STF by another user is skipped for, s |
+| `FAILED_SESSION_START_LIMIT` | `3` | A device is skipped after so many failed session starts in a row, see [failed session starts](#failed-session-starts); `0` = never |
+| `FAILED_SESSION_IGNORE_TIMEOUT` | `60` | A device skipped for failed session starts is skipped for, s, the first time; 5 times longer every next time |
+| `FAILED_SESSION_IGNORE_MAX` | `900` | The longest period a device is skipped for failed session starts, s |
+| `FAILED_SESSION_IGNORE_MAX_PERCENT` | `50` | The devices skipped for failed session starts are at most this part of the registered devices of their platform, %; one of them is never skipped for it |
+| `FAILED_SESSION_REQUEST_DEVICES` | `2` | A session request that failed to start on so many devices and started on none since is blamed instead of the devices; `0` = never |
 
 The low battery of a device (Android and iOS) is decided by STF: the hub skips a present and ready device whose `lowBattery` flag is set in STF for `STF_DEVICE_UNHEALTHY_IGNORE_TIMEOUT` and logs its level and status (`low battery: 12% (discharging)`). STF sets the flag below its threshold and clears it when the device is charged to its release level (`STF_PROCESSOR_LOW_BATTERY_THRESHOLD`, `15` %, and `STF_PROCESSOR_LOW_BATTERY_RELEASE`, `25` %, of the STF processor, [zebrunner/stf#1306](https://github.com/zebrunner/stf/pull/1306)), so STF and its users see why automation does not take the device. `STF_DEVICE_LOW_BATTERY_THRESHOLD` and `STF_DEVICE_LOW_BATTERY_IGNORE_TIMEOUT` of the hub are removed: when one of them is still set, the hub logs a `WARNING` at the start that it is ignored.
 
-The `_TIMEOUT` variables in seconds of this table (but `STF_TIMEOUT`, a positive number) and `NODE_REACHABILITY_TIMEOUT`, `MAX_NEW_COMMAND_TIMEOUT`, `PLAYWRIGHT_IDLE_TIMEOUT` are whole numbers, `0` or more: an invalid or negative value is logged (`WARNING`) and the default is used.
+The `_TIMEOUT` variables in seconds of this table (but `STF_TIMEOUT`, a positive number) and `FAILED_SESSION_IGNORE_MAX`, `NODE_REACHABILITY_TIMEOUT`, `MAX_NEW_COMMAND_TIMEOUT`, `PLAYWRIGHT_IDLE_TIMEOUT` are whole numbers, `0` or more: an invalid or negative value is logged (`WARNING`) and the default is used. So is a value of `FAILED_SESSION_START_LIMIT` and `FAILED_SESSION_REQUEST_DEVICES` that is not a whole number from `0` to `1000`, and of `FAILED_SESSION_IGNORE_MAX_PERCENT` from `0` to `100`.
+
+#### Failed session starts
+
+A device whose Appium answers the new session request with an error at once (e.g. it cannot install the app) is free again a second later: while the other matching devices are busy it would take every new request and fail it. A failed start is a new session request the node answered with an error (an HTTP error status) without an Appium session; a request whose client is gone before the answer of the node and a session that timed out before its start (`INACTIVITY_RELEASE_TIMEOUT` above) are not. The hub logs a failed start as a `WARNING` with the first line of the error of Appium (`Session (no Appium session) is finished after 1s: Appium did not start it (HTTP 500: ...)`).
+
+- After `FAILED_SESSION_START_LIMIT` failed starts in a row the device is skipped for `FAILED_SESSION_IGNORE_TIMEOUT`, then for 5 times longer every time it fails again, up to `FAILED_SESSION_IGNORE_MAX`: 60, 300, 900 s by default (`WARNING`: `Device 'iPhone_A' failed to start 3 sessions in a row (HTTP 500: ...), it is ignored for 60 seconds.`). A session started on the device resets the count and the period; so does an hour without failed starts.
+- A request that cannot start anywhere (an app that cannot be downloaded, wrong capabilities) fails on every device it gets. The requests are told by their platform, automation, app (without the query of its URL), bundle, package and browser (`platformName`, `automationName`, `app`, `bundleId`, `appPackage`, `browserName`, in lower case, without `appium:`): a request that failed on `FAILED_SESSION_REQUEST_DEVICES` devices and started on none since is blamed, its failures are not counted against the devices, and a device skipped for them is released at once (`WARNING`: `The session request failed to start on 2 devices and started on none (...): the failures are not counted against the devices.`). A session of the request started on any device, or 15 minutes without its failures, ends the blame. A failed start of a request that started on another device meanwhile counts against the device.
+- The devices skipped for failed starts are at most `FAILED_SESSION_IGNORE_MAX_PERCENT` of the registered devices of their platform (`platformName`), and one device of a platform is never skipped for it: a cause outside of the devices does not take a whole platform away. A device the limit keeps is logged as `SEVERE` (`... it is not ignored: 2 of 4 iOS devices are ignored for failed starts already ...`), once a minute at most.
+
+A skipped device shows its reason (`failed to start 3 sessions in a row: HTTP 500: ...`) in `/grid/admin/DevicesServlet`, the console and the log of a request that leaves the queue without a device.
 
 A session sends no message for its device to STF, which ends a reservation after its timeout (`STF_TIMEOUT`, `zebrunner:STF_TIMEOUT`) without one: the hub keeps the reservation of every running session (`POST /api/v1/user/devices/<udid>/keepalive` of STF, with the token the device is reserved with) every third of its timeout, from 30 s to 5 minutes. When STF answers that the device is not reserved by that user any more (`403`: released in STF, or reserved by another user after the reservation ended) the session ends at once (`The device is not reserved in STF by the user of the session ... any more`), its device is not returned; another answer is logged and tried again, an STF without the route (`404`) is skipped.
 
@@ -188,6 +204,30 @@ A Playwright session is an Appium session of the `Playwright` automation of [zeb
 - While a WebSocket of the session is open the session does not time out: the client sends no WebDriver commands then. Playwright sends no pings, the hub pings both sides every 30 s; a side that answers nothing for `PLAYWRIGHT_IDLE_TIMEOUT` (a client that is gone without a close) is closed with the other one.
 - When the last WebSocket of a session is closed the inactivity of the session counts from then: a session the client did not delete (`DELETE /wd/hub/session/<id>`) is released after `GRID_TIMEOUT` as any session without commands.
 
+### Metrics
+
+The Prometheus metrics of the grid are an option of the farm, off by default: `METRICS_ENABLED=true` maps `/grid/admin/MetricsServlet` (an admin of STF with the [authentication of the users](#authentication-of-the-users); `/mcloud/grid/admin/MetricsServlet` and the metrics token of [MCloud](https://github.com/zebrunner/mcloud)). Without it the servlet is not in the hub config (`404`) and the hub records nothing. With it an event of a session costs a few increments in memory; the gauges and the JVM are read when the servlet is asked, so a hub nobody scrapes does no work for them. The counters start at `0` with the hub: every device of the grid and every platform of its devices has its series from its registration on, so the `increase()` of Prometheus counts the first event too.
+
+| Metric | Type | Labels | What |
+| --- | --- | --- | --- |
+| `mcloud_grid_build_info` | gauge | `version` | `1`, the version of the image (`IMAGE_VERSION`) |
+| `mcloud_grid_devices` | gauge | `platform`, `status` | The devices by platform and status: `free`, `busy`, `ignored`, `down` |
+| `mcloud_grid_device_status` | gauge | `udid`, `device`, `platform`, `node`, `status` | `1` for every device with its status; `node` is the label of the node token of its node |
+| `mcloud_grid_sessions` | gauge | | The running sessions |
+| `mcloud_grid_new_session_requests` | gauge | | The requests in the queue |
+| `mcloud_grid_device_sessions_total` | counter | `udid`, `device`, `platform`, `outcome` | The ended sessions of a device by `outcome`: `completed` (the client deleted it), `aborted` (it ended without the client), `not_started` (Appium did not start the session) |
+| `mcloud_grid_sessions_ended_total` | counter | `platform`, `outcome`, `reason` | The ended sessions by the reason of their end, the one of Selenium in lower case: `client_stopped_session` (`completed`); `timeout`, `browser_timeout`, `orphan`, `client_gone`, `so_timeout`, `forwarding_to_node_failed`, `proxy_reregistration` and `terminated` through `TerminateSessionServlet` (`aborted`); `creationfailed` (`not_started`) |
+| `mcloud_grid_device_session_seconds_total` | counter | `udid`, `device`, `platform` | The time the ended sessions of a device ran, from the device given to the request to the end, s |
+| `mcloud_grid_device_preparation_failures_total` | counter | `udid`, `device`, `platform` | The failed preparations of a device for a request (the Appium status check, the reservation in STF), see [Matching](#matching): the request took another device |
+| `mcloud_grid_queue_timeouts_total` | counter | `platform` | The requests that left the queue without a device (`GRID_NEW_SESSION_WAIT_TIMEOUT`, or the client is gone), by the requested platform (`ANY` without a known one) |
+| `mcloud_grid_queue_wait_seconds` | histogram | `platform` | The wait of a request in the queue for its device, s: buckets 1, 5, 15, 30, 60, 120, 300, 600 |
+| `mcloud_grid_session_duration_seconds` | histogram | `platform` | The time the ended sessions ran, s: buckets 10, 30, 60, 120, 300, 600, 1200, 1800, 3600, 7200 |
+| `process_cpu_seconds_total`, `process_open_fds`, `process_start_time_seconds` | | | The process of the hub |
+| `jvm_memory_bytes_used`, `jvm_memory_bytes_committed`, `jvm_memory_bytes_max` | gauge | `area` | The heap and the non-heap memory of the JVM |
+| `jvm_threads_current`, `jvm_gc_collection_seconds` | | `gc` | The threads and the garbage collections of the JVM |
+
+A device keeps its counters by its udid while the hub runs, also when its node is lost; `device` and `platform` are the last ones it registered with. `platform` of `mcloud_grid_queue_timeouts_total` is never a value of a client: a requested platform the hub does not know is `ANY`.
+
 ## Endpoints
 
 | Endpoint | Content |
@@ -196,7 +236,7 @@ A Playwright session is an Appium session of the `Playwright` automation of [zeb
 | `/grid/admin/DevicesServlet` | Devices as JSON: platform, type, node, status `free`/`busy`/`ignored`/`down`, why and until when a device is ignored, its session (Appium session id, start, inactivity, last command) |
 | `/grid/admin/AllSessionsServlet` | Active sessions as JSON with the requested capabilities and the device; secrets are masked as `*****`: `zebrunner:STF_TOKEN`, `remoteURL` of `zebrunner:slotCapabilities` (the remote ADB address), capabilities named like a token, password, secret, key or credential, and the user info and such query parameters of URLs (e.g. `appium:app`) |
 | `/grid/admin/PlaywrightServlet/<session id>` | The WebSocket of a Playwright session, see [Playwright](#playwright) |
-| `/grid/admin/MetricsServlet` | Prometheus metrics: `mcloud_grid_devices{platform,status}`, `mcloud_grid_sessions`, `mcloud_grid_new_session_requests` (the queue) |
+| `/grid/admin/MetricsServlet` | The Prometheus metrics of the grid with `METRICS_ENABLED=true` (`404` without it), see [Metrics](#metrics) |
 | `POST /grid/admin/TerminateSessionServlet?udid=<udid>` or `?sessionId=<id>` | Terminates the session of a device and releases it in STF, see below |
 | `/wd/hub/status`, `/status` | Hub status: `ready` while a node that is not down (the status polling of the hub, see [Matching](#matching)) has a free device; it asks no node |
 | `/grid/api/health` | The health of the hub, the healthcheck of the image: `200` `{"healthy": true}`, or `503` with the reason, see [Exit codes and health](#exit-codes-and-health) |
@@ -265,7 +305,7 @@ The nodes are answered `503` (`The hub did not register the node within 25s`, `T
 
 ## Development
 
-Requirements: docker, python 3 (for the linters), hadolint on macOS (`brew install hadolint`). `tests/mvn.sh` runs the pinned Maven + JDK toolchain in `maven:3.9.16-eclipse-temurin-11`, so host-wide `mvn` and Java installs are optional; `MVN=mvn` (e.g. `make test MVN=mvn`) takes the Maven and the JDK 11 of the machine instead.
+Requirements: docker, python 3 (for the linters), hadolint on macOS (`brew install hadolint`). `tests/mvn.sh` runs the pinned Maven + JDK toolchain in `maven:3.9.16-eclipse-temurin-11`, so host-wide `mvn` and Java installs are optional; `MVN=mvn` (e.g. `make test MVN=mvn`) takes the Maven and the JDK 11 of the machine instead. `.mvn/maven.config` makes Maven retry Maven Central up to 10 times when it answers 429 or 503 (its rate limit hits the shared IP addresses of the CI runners), in CI, in the image build and locally.
 
 ```bash
 make check   # everything CI runs
@@ -275,6 +315,7 @@ make docker  # docker image checks: user, the start without STF (every node refu
 make load    # short load test of the image with fake Appium nodes and a fake STF
 make build VERSION=<tag>   # the image for this machine, see Build
 make push VERSION=<tag>    # the image for PLATFORMS, pushed, see Build
+make release VERSION=<version>   # the pull request of a release into main, see Build
 ```
 
 `tests/lint.sh` and `tests/docker_test.sh` write JUnit XML into `$JUNIT_DIR` when it is set, maven writes it into `target/surefire-reports`. Tests with STF enabled (TestNG group `stf`) run in their own JVM against a WireMock STF stub. Load tests against real grids are described in [LOAD_TESTING.md](LOAD_TESTING.md). CI (`.github/workflows/ci.yml`) runs the same checks on pushes and pull requests to `develop` and `main`, on the tags of the releases and by hand: jobs `lint` (the reusable workflow of mcloud-conventions, with checkstyle and SpotBugs), `private-values` (no value of a real farm, CONVENTIONS.md#private-values), `tests` and `docker` (the image checks and a load test with fake Appium nodes and a fake STF; its builds of the image keep their layers, also the Maven dependencies of the build stage, in the cache of GitHub Actions through `DOCKER_BUILD_OPTS` of `tests/docker_test.sh` and `tests/load_local.sh`), then `publish` (the image, see [Build](#build)) and, for a tag, `release`. Dependabot opens one pull request a week per ecosystem (a group of its updates; the security updates stay one pull request each): the dependencies and plugins of `pom.xml` (`maven`, without the major updates of Selenium, WireMock, plexus-xml and Jetty), the images of the `Dockerfile` (`docker`, without a new major of Java and Maven) and the GitHub Actions; the shared linters of `tests/requirements-lint.txt` are updated in mcloud-conventions. The jobs of the tests (`tests` and `docker`) skip their steps on the code that passed them before, e.g. after a change of the documentation only (the patterns of `.github/tested-tree-ignore`, README.md#the-tested-trees of mcloud-conventions).
