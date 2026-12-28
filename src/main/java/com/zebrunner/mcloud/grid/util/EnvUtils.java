@@ -31,6 +31,31 @@ public final class EnvUtils {
         return getInt(name, defaultValue, System::getenv);
     }
 
+    /**
+     * @return integer from the env var, or the default value when it is not set, is not a number or is out of min..max
+     */
+    public static int getInt(String name, int defaultValue, int min, int max) {
+        return getInt(name, defaultValue, min, max, System::getenv);
+    }
+
+    static int getInt(String name, int defaultValue, int min, int max, Function<String, String> env) {
+        String value = env.apply(name);
+        if (StringUtils.isBlank(value)) {
+            return defaultValue;
+        }
+        try {
+            int parsed = Integer.parseInt(value.trim());
+            if (parsed >= min && parsed <= max) {
+                return parsed;
+            }
+        } catch (NumberFormatException e) {
+            // logged below
+        }
+        LOGGER.warning(() -> String.format("[CONFIGURATION] '%s' should be a whole number from %s to %s, but was '%s'. Default value will be used: %s.",
+                name, min, max, value, defaultValue));
+        return defaultValue;
+    }
+
     static int getInt(String name, int defaultValue, Function<String, String> env) {
         String value = env.apply(name);
         if (StringUtils.isBlank(value)) {

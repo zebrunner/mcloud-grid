@@ -43,6 +43,8 @@ import org.openqa.grid.internal.TestSession;
 import org.openqa.grid.internal.TestSlot;
 import org.openqa.grid.internal.utils.HtmlRenderer;
 import org.openqa.grid.selenium.proxy.DefaultRemoteProxy;
+import org.openqa.grid.web.servlet.handler.RequestType;
+import org.openqa.grid.web.servlet.handler.SeleniumBasedRequest;
 import org.openqa.selenium.json.Json;
 import org.openqa.selenium.remote.CapabilityType;
 import org.openqa.selenium.remote.http.HttpClient;
@@ -56,9 +58,11 @@ import java.net.URL;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
@@ -134,6 +138,14 @@ public class MobileRemoteProxy extends DefaultRemoteProxy {
     private static final ScheduledExecutorService NODE_TOKEN_CHECKS = Executors.newScheduledThreadPool(4, new DaemonThreads("Node token check"));
 
     private static final Duration INACTIVITY_RELEASE_TIMEOUT = EnvUtils.getDurationInSeconds("INACTIVITY_RELEASE_TIMEOUT", Duration.ofMinutes(1));
+
+    // the devices whose Appium fails to start the sessions (#363)
+    private static volatile FailedStarts failedStarts = FailedStarts.fromEnv();
+    // the session whose new session request this thread forwards to the node, see recordStartAnswer
+    private static final ThreadLocal<TestSession> STARTING = new ThreadLocal<>();
+    // the error the node answered the new session request of the session with: "HTTP <status>: <message>"
+    private static final String START_ERROR = "START_ERROR";
+    private static final String TIMED_OUT = "TIMED_OUT";
 
     // the node token of the node, which the hub sends only to it
     private final NodeRegistrationToken nodeCredential;
@@ -262,26 +274,35 @@ public class MobileRemoteProxy extends DefaultRemoteProxy {
         LOGGER.info(() -> String.format("[CONFIGURATION] STF integration: %s; Appium status check (CHECK_APPIUM_STATUS): %s; "
                         + "node reachability check: %s; nodes allowed from: %s; newCommandTimeout limit: %s; "
                         + "low battery check: %s; "
-                        + "device is ignored after a failed Appium check for %ss, after a session timed out before start for %ss.",
+                        + "device is ignored after a failed Appium check for %ss, after a session timed out before start for %ss, "
+                        + "after failed session starts (FAILED_SESSION_*): %s.",
                 STFClient.isSTFEnabled() ? "enabled (" + STFClient.getStfUrl() + ")" : "disabled (STF_URL and STF_TOKEN are not set)",
                 CHECK_APPIUM_STATUS ? "on" : "off",
                 CHECK_NODE_REACHABILITY ? "on (" + NODE_REACHABILITY_TIMEOUT.toSeconds() + "s)" : "off",
                 NODE_ALLOWED_NETWORKS,
                 MAX_NEW_COMMAND_TIMEOUT == null ? "none" : MAX_NEW_COMMAND_TIMEOUT.toSeconds() + "s",
                 STFClient.lowBatteryCheck(),
-                UNHEALTHY_MOBILE_TIMEOUT.toSeconds(), INACTIVITY_RELEASE_TIMEOUT.toSeconds()));
+                UNHEALTHY_MOBILE_TIMEOUT.toSeconds(), INACTIVITY_RELEASE_TIMEOUT.toSeconds(), failedStarts.describe()));
         STFClient.warnRemovedLowBatteryVariables();
     }
 
     public void beforeCommand(TestSession session, HttpServletRequest request, HttpServletResponse response) {
         super.beforeCommand(session, request, response);
+        if (session.getExternalKey() == null && request instanceof SeleniumBasedRequest
+                && ((SeleniumBasedRequest) request).getRequestType() == RequestType.START_SESSION) {
+            STARTING.set(session);
+        } else {
+            STARTING.remove();
+        }
         LOGGER.finest(() -> String.format("[%s][%s] before command: %s", udid, session.getInternalKey(), request.getRequestURI()));
     }
 
     public void afterCommand(TestSession session, HttpServletRequest request, HttpServletResponse response) {
         super.afterCommand(session, request, response);
+        STARTING.remove();
         if (session.getExternalKey() != null && session.get(STARTED_LOGGED) == null) {
             session.put(STARTED_LOGGED, true);
+            failedStarts.started(udid, requestedCapabilities(session));
             LOGGER.info(() -> String.format("[%s][%s] Appium session '%s' is started on '%s'.",
                     udid, session.getInternalKey(), session.getExternalKey().getKey(), deviceName));
         }
@@ -545,13 +566,45 @@ public class MobileRemoteProxy extends DefaultRemoteProxy {
      */
     @Override
     public HttpClient getHttpClient(URL url, int connectionTimeout, int readTimeout) {
-        return authenticate(super.getHttpClient(url, connectionTimeout, readTimeout));
+        return authenticate(recordStartAnswer(super.getHttpClient(url, connectionTimeout, readTimeout)));
     }
 
     @Override
     @Deprecated
     public HttpClient getHttpClient(URL url) {
         return authenticate(super.getHttpClient(url));
+    }
+
+    /**
+     * Keeps the error the node answers the new session request of the session this thread forwards with: Selenium ends
+     * such a session before afterCommand (500, 400, 401) or without it (another status), so afterSession tells a failed
+     * start by it.
+     */
+    private static HttpClient recordStartAnswer(HttpClient client) {
+        return request -> {
+            TestSession session = STARTING.get();
+            if (session == null || request.getMethod() != HttpMethod.POST || !isNewSessionUri(request.getUri())) {
+                return client.execute(request);
+            }
+            STARTING.remove();
+            HttpResponse response = client.execute(request);
+            if (response.getStatus() >= 400) {
+                session.put(START_ERROR, FailedStarts.error(response.getStatus(), response.getContentString()));
+            }
+            return response;
+        };
+    }
+
+    private static boolean isNewSessionUri(String uri) {
+        String path = StringUtils.removeEnd(StringUtils.substringBefore(StringUtils.substringBefore(uri, "?"), "#"), "/");
+        return path.endsWith("/session");
+    }
+
+    /**
+     * Replaces the failed starts of the sessions, for tests.
+     */
+    static void useFailedStarts(FailedStarts starts) {
+        failedStarts = starts;
     }
 
     private HttpClient authenticate(HttpClient client) {
@@ -777,15 +830,48 @@ public class MobileRemoteProxy extends DefaultRemoteProxy {
     @Override
     public void afterSession(TestSession session) {
         String internalKey = session.getInternalKey();
-        LOGGER.info(() -> String.format("[%s][%s] Session %s is finished after %s. Last command: %s",
-                udid, internalKey, describeExternalSession(session), sessionDuration(), session.get("lastCommand")));
+        Object startError = session.get(START_ERROR);
+        // a session the client gave up (no answer of the node) or that timed out before its start (beforeRelease) is no failed start
+        if (session.getExternalKey() == null && startError != null && session.get(TIMED_OUT) == null) {
+            LOGGER.warning(() -> String.format("[%s][%s] Session %s is finished after %s: Appium did not start it (%s). Last command: %s",
+                    udid, internalKey, describeExternalSession(session), sessionDuration(), startError, session.get("lastCommand")));
+            Map<String, Object> requested = requestedCapabilities(session);
+            // the hub added it, the log of a blamed request shows what the client requested
+            requested.remove("zebrunner:slotCapabilities");
+            // before the device is returned: the next request does not get it when it is ignored
+            failedStarts.failed(new FailedStarts.Device(udid, deviceName, platformName()), registeredDevicesOfPlatform(), requested,
+                    String.valueOf(startError), internalKey);
+        } else {
+            LOGGER.info(() -> String.format("[%s][%s] Session %s is finished after %s. Last command: %s",
+                    udid, internalKey, describeExternalSession(session), sessionDuration(), session.get("lastCommand")));
+        }
         disconnectSTFDevice(session);
+    }
+
+    private String platformName() {
+        return String.valueOf(getTestSlots().get(0).getCapabilities().get(CapabilityType.PLATFORM_NAME));
+    }
+
+    /**
+     * @return the registered devices of the platform of this one, this one too (its node may be registered again meanwhile)
+     */
+    private int registeredDevicesOfPlatform() {
+        String platformName = platformName();
+        Set<String> registered = new HashSet<>();
+        registered.add(udid);
+        for (RemoteProxy proxy : getRegistry().getAllProxies()) {
+            if (proxy instanceof MobileRemoteProxy && platformName.equalsIgnoreCase(((MobileRemoteProxy) proxy).platformName())) {
+                registered.add(((MobileRemoteProxy) proxy).getUdid());
+            }
+        }
+        return registered.size();
     }
 
     // for 'as TIMED OUT due to client inactivity and will be released' exception
     @Override
     public void beforeRelease(TestSession session) {
         super.beforeRelease(session);
+        session.put(TIMED_OUT, true);
         String internalKey = session.getInternalKey();
         LOGGER.warning(() -> String.format("[%s][%s] Session %s timed out: no commands from the client for %ss, the device is released. Last command: %s",
                 udid, internalKey, describeExternalSession(session), session.getInactivityTime() / 1000, session.get("lastCommand")));

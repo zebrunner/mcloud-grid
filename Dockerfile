@@ -54,6 +54,12 @@ ENV \
     STF_DEVICE_UNAUTHORIZED_IGNORE_TIMEOUT=600 \
     STF_DEVICE_UNHEALTHY_IGNORE_TIMEOUT=60 \
     STF_DEVICE_MANUALLY_RESERVED_TIMEOUT=180 \
+    # Failed session starts (README.md#failed-session-starts): the limit and the percent are whole numbers, 0 = off
+    FAILED_SESSION_START_LIMIT=3 \
+    FAILED_SESSION_IGNORE_TIMEOUT=60 \
+    FAILED_SESSION_IGNORE_MAX=900 \
+    FAILED_SESSION_IGNORE_MAX_PERCENT=50 \
+    FAILED_SESSION_REQUEST_DEVICES=2 \
     # Node registration (README.md#node-registration): the networks are comma separated, empty = any
     CHECK_NODE_REACHABILITY=true \
     NODE_REACHABILITY_TIMEOUT=2 \
